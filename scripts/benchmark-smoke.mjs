@@ -22,9 +22,16 @@ const selections = [
   {
     // Rechecked adapters: native propagation, historical deep cellx graph,
     // pull caching and Svelte's actual owner disposal.
-    framework:
-      "MobX,Svelte v5,TC39 Signals Polyfill,@angular/signals,kairo 0.8 alpha",
+    framework: "MobX,TC39 Signals Polyfill,@angular/signals",
     filter: "mux,molBench,cellx1000,dynamic/pure pull,lifecycle/",
+  },
+  {
+    // Since semantics v5, dynamic/pure pull reads its unobserved graph after
+    // every commit. Svelte 5 and kairo do not cache unobserved computeds, so
+    // one invocation takes tens of seconds (Svelte) to minutes (kairo): far
+    // outside a smoke budget. Full runs record what they do on that row.
+    framework: "Svelte v5,kairo 0.8 alpha",
+    filter: "mux,molBench,cellx1000,lifecycle/",
   },
   {
     // Native nodes with prototype accessors require the harness to preserve
@@ -42,7 +49,7 @@ const selections = [
     // Second generations and architectural families: production workers,
     // native lifecycle where claimed, and the cellx layer workload.
     framework:
-      "@solidjs/signals 2 RC,SolidJS 2 RC,@vue/reactivity 3.6 RC,dalien-signals,anod,@reatom/core,@maverick-js/signals,cellx,rescript-signals",
+      "@solidjs/signals 2,SolidJS 2,@vue/reactivity 3.6 RC,dalien-signals,anod,@reatom/core,@maverick-js/signals,cellx,rescript-signals",
     // "diamond" would also select the mesh graph rows, on which Reatom 1001
     // exhausts a 4 GB heap (its retained memory grows with graph depth);
     // full runs record that as a failed row.
@@ -96,7 +103,7 @@ for (const selection of selections) {
   const parsed = parseBenchOutput(stdout);
   const raw = JSON.parse(await readFile(outputPath, "utf8"));
   if (
-    raw.semantics !== "v4" ||
+    raw.semantics !== "v5" ||
     raw.measurementVersion !== "v3" ||
     raw.nodeEnv !== "production" ||
     raw.rows.length !== parsed.rows.length ||

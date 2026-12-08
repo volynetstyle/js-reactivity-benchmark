@@ -13,7 +13,15 @@ const NOISE_TOKENS = {
   betweenMachine: "sd_machine",
 };
 
-export function parseBenchOutput(text) {
+/**
+ * Parse a benchmark log and score it. `minGroupScenarios` is the coverage
+ * requirement of the balanced aggregate (default MIN_GROUP_SCENARIOS); tests of
+ * unrelated scoring properties may lower it for compact fixtures.
+ */
+export function parseBenchOutput(
+  text,
+  { minGroupScenarios = MIN_GROUP_SCENARIOS } = {}
+) {
   const lines = text
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -143,6 +151,14 @@ export function parseBenchOutput(text) {
     const partial = metric("partial") === "true";
     const censoredMachineRounds =
       metric("censor_machines")?.split(";").map(Number) ?? [];
+    // Each censored machine's own ceiling, aligned with censor_machines.
+    const censorCeilings = metric("censor_ceilings")?.split(";").map(Number);
+    if (
+      censorCeilings &&
+      (censorCeilings.length !== censoredMachineRounds.length ||
+        censorCeilings.some((value) => !Number.isFinite(value) || value <= 0))
+    )
+      throw new Error(`Invalid censor ceilings for ${framework} / ${test}`);
     if (
       machineIds &&
       (machineIds.some((id) => !Number.isInteger(id) || id < 1) ||
@@ -192,6 +208,7 @@ export function parseBenchOutput(text) {
       totalMachines: count("machines_total") ?? count("machines"),
       machineIds,
       censoredMachineRounds,
+      censorCeilings,
       censorPhase: metric("censor_phase") ?? "cold",
       samples: capped ? 0 : samples,
       // Uncertainty of the primary score: a 95% order-statistic interval
@@ -260,6 +277,7 @@ export function parseBenchOutput(text) {
       totalMachines: row.totalMachines,
       machineIds: row.machineIds,
       censoredMachineRounds: row.censoredMachineRounds,
+      censorCeilings: row.censorCeilings,
       censorPhase: row.censorPhase,
       samples: row.samples,
       interval: row.interval,
@@ -279,16 +297,6 @@ export function parseBenchOutput(text) {
     if (!row.failed) framework.totals += row.time;
   }
 
-  const bestByTest = new Map();
-  for (const test of tests) {
-    const best = rows
-      .filter(
-        (row) => row.test === test && !row.failed && !row.capped && !row.partial
-      )
-      .reduce((min, row) => Math.min(min, row.time), Number.POSITIVE_INFINITY);
-    bestByTest.set(test, best);
-  }
-
   const coreTests = tests.filter(
     (test) => rows.find((row) => row.test === test).suite === "core"
   );
@@ -298,8 +306,7 @@ export function parseBenchOutput(text) {
   const capabilityTests = tests.filter(
     (test) => rows.find((row) => row.test === test).suite === "capability"
   );
-  // Correctness determines core eligibility. Incomplete performance evidence
-  // removes a scenario from everyone's score, never just one participant's.
+  // Correctness determines core eligibility: a failed core row unranks.
   const complete = Array.from(byFramework.values()).filter(
     (framework) =>
       framework.entries.some((entry) => entry.suite === "core") &&
@@ -307,14 +314,36 @@ export function parseBenchOutput(text) {
         (entry) => entry.suite !== "core" || !entry.failed
       )
   );
+  const score = scorer(rows, tests, Number(meta.machine_rounds) || 0);
+  // A censored engine never removes a scenario for the others: its ceiling is
+  // a lower bound inside the machine round that censored it. A scenario leaves
+  // the score only when evidence is missing (an engine without a value in some
+  // machine round) or no engine was measured exactly in some round.
   const commonTests = coreTests.filter(
     (test) =>
       complete.length > 0 &&
-      complete.every((framework) =>
-        framework.entries.some(
-          (entry) => entry.test === test && !entry.capped && !entry.partial
-        )
-      )
+      score.hasReference(test) &&
+      complete.every((framework) => {
+        const entry = framework.entries.find((entry) => entry.test === test);
+        return entry !== undefined && score.valuesOf(entry) !== undefined;
+      })
+  );
+  // Coverage requirement: a workload group enters the balanced aggregate only
+  // with MIN_GROUP_SCENARIOS independent scored scenarios. Rows of a smaller
+  // group stay published as diagnostics; the group is not given 1/G weight.
+  const commonByGroup = new Map();
+  for (const test of commonTests) {
+    const group = rows.find((row) => row.test === test).group;
+    commonByGroup.set(group, [...(commonByGroup.get(group) ?? []), test]);
+  }
+  const scoredGroups = [...commonByGroup.entries()]
+    .filter(([, members]) => members.length >= minGroupScenarios)
+    .map(([group]) => group);
+  const scoredTests = commonTests.filter((test) =>
+    scoredGroups.includes(rows.find((row) => row.test === test).group)
+  );
+  const diagnosticTests = commonTests.filter(
+    (test) => !scoredTests.includes(test)
   );
   const groupTests = new Map();
   for (const group of new Set(rows.map((row) => row.group))) {
@@ -339,15 +368,14 @@ export function parseBenchOutput(text) {
     );
   }
 
-  const score = scorer(rows, tests, bestByTest);
   const frameworks = Array.from(byFramework.values())
     .map((framework) => ({
       framework,
       overall:
-        complete.includes(framework) && commonTests.length > 0
+        complete.includes(framework) && scoredTests.length > 0
           ? score(
               framework.entries.filter((entry) =>
-                commonTests.includes(entry.test)
+                scoredTests.includes(entry.test)
               ),
               true
             )
@@ -361,12 +389,16 @@ export function parseBenchOutput(text) {
         (entry) => entry.suite === "core" && entry.failed
       )
         ? `${framework.entries.filter((entry) => entry.suite === "core" && entry.failed).length} failed core scenarios`
-        : "no shared fully measured core scenarios",
+        : "no shared scored core scenarios",
+      // A score that contains a censored ceiling is only a lower bound: the
+      // framework gets no exact rank among fully measured frameworks.
+      lowerBound: overall?.lowerBound === true,
       failedTests: framework.entries.filter((entry) => entry.failed),
       censoredTests: framework.entries.filter((entry) => entry.capped),
       stressCoverage: suiteCoverage(framework.entries, stressTests),
       capabilityCoverage: suiteCoverage(framework.entries, capabilityTests),
       relativeScore: overall?.value ?? Number.NaN,
+      // Secondary metric over the same scored rows, never ranked.
       flatScore: overall?.flatValue,
       // Range of the per-machine-round scores (machine rounds only).
       scoreRange: overall?.range,
@@ -374,7 +406,7 @@ export function parseBenchOutput(text) {
       p95Average: averageFinite(framework.entries.map((entry) => entry.p95)),
       p99Average: averageFinite(framework.entries.map((entry) => entry.p99)),
       cvAverage: averageFinite(framework.entries.map((entry) => entry.cv)),
-      scoredTests: commonTests.length,
+      scoredTests: scoredTests.length,
       // No group score where the framework failed a row of that group.
       groupScores: computeGroupScores(
         framework.entries.filter(
@@ -399,16 +431,32 @@ export function parseBenchOutput(text) {
     }))
     .sort(
       (left, right) =>
-        Number(left.unranked) - Number(right.unranked) ||
+        standing(left) - standing(right) ||
         (left.unranked
           ? left.name.localeCompare(right.name)
           : left.relativeScore - right.relativeScore)
     );
+  // Exact ranks among fully measured frameworks only. A lower-bound framework
+  // gets the best place its bound allows (its true score can only be higher).
+  const exact = frameworks.filter((framework) => standing(framework) === 0);
+  exact.forEach((framework, index) => (framework.rank = index + 1));
+  for (const framework of frameworks)
+    if (framework.lowerBound && !framework.unranked)
+      framework.bestPossibleRank =
+        1 +
+        exact.filter((other) => other.relativeScore < framework.relativeScore)
+          .length;
 
   return {
     rows,
     tests,
-    commonTests,
+    // Scenarios in the overall score (eligible groups only).
+    commonTests: scoredTests,
+    // Shared, fully evidenced scenarios of groups below the coverage
+    // requirement: published per test, not in the overall score.
+    diagnosticTests,
+    scoredGroups,
+    minGroupScenarios,
     coreTests,
     stressTests,
     capabilityTests,
@@ -457,19 +505,83 @@ function coverageLabel(coverage) {
 }
 
 /**
+ * Independent scored scenarios a workload group needs before it enters the
+ * family-balanced aggregate. A smaller group would give one or two rows a 1/G
+ * share of every score; its rows are published as diagnostics instead.
+ */
+export const MIN_GROUP_SCENARIOS = 3;
+
+/** 0: exact score; 1: lower-bound score (censored rows); 2: not ranked. */
+function standing(framework) {
+  return framework.unranked ? 2 : framework.lowerBound ? 1 : 0;
+}
+
+/**
  * Relative score of a set of entries: geometric mean of time / best time.
  *
- * When every measured row carries per-machine estimates for the same machine
- * rounds, each round is a complete leaderboard measured on its own VMs. Ratios
- * are then formed within one round (one VM per scenario), each round is scored
- * on its own, and the score is the median of the round scores with their
- * range. Dividing medians taken from different machines would mix
+ * With several machine rounds each round is a complete leaderboard measured on
+ * its own VMs. Ratios are formed within one round (one VM per scenario), each
+ * round is scored on its own, and the score is the median of the round scores
+ * with their range. Dividing medians taken from different machines would mix
  * microarchitectures inside one ratio.
+ *
+ * A machine round that censored a row contributes that round's ceiling as a
+ * lower bound of the row's time. The best time of a scenario comes from exact
+ * measurements only, so a censored engine cannot move anybody else's ratio.
+ * Every aggregate used here (geometric means, median of rounds) is monotone,
+ * so a score that contains a ceiling is a lower bound of the true score.
  */
-function scorer(rows, tests, bestByTest) {
-  const measured = rows.filter(
-    (row) => !row.failed && !row.capped && !row.partial
-  );
+function scorer(rows, tests, metaMachineRounds = 0) {
+  const machineRounds =
+    metaMachineRounds > 1
+      ? metaMachineRounds
+      : Math.max(
+          0,
+          ...rows
+            .filter((row) => !row.failed && !row.capped && !row.partial)
+            .map((row) => row.machineEstimates?.length ?? 0)
+        );
+  const perRound = machineRounds > 1;
+  const roundCount = perRound ? machineRounds : 1;
+
+  /** One { value, lowerBound } per machine round, or undefined if incomplete. */
+  const valuesOf = (entry) => {
+    if (entry.failed) return undefined;
+    if (!perRound)
+      return entry.partial
+        ? undefined
+        : [{ value: entry.time, lowerBound: entry.capped === true }];
+    const values = new Array(roundCount);
+    // Without machine IDs, a complete per-round list is in machine-round order.
+    const ids =
+      entry.machineIds ??
+      (!entry.partial && entry.machineEstimates?.length === roundCount
+        ? entry.machineEstimates.map((_, i) => i + 1)
+        : undefined);
+    ids?.forEach((id, i) => {
+      if (id >= 1 && id <= roundCount)
+        values[id - 1] = { value: entry.machineEstimates[i], lowerBound: false };
+    });
+    entry.censoredMachineRounds?.forEach((id, i) => {
+      const ceiling = entry.censorCeilings?.[i];
+      if (ceiling !== undefined && id >= 1 && id <= roundCount)
+        values[id - 1] = { value: ceiling, lowerBound: true };
+    });
+    for (let i = 0; i < roundCount; i++) if (!values[i]) return undefined;
+    return values;
+  };
+
+  const bestByRound = Array.from({ length: roundCount }, () => new Map());
+  for (const row of rows) {
+    const values = valuesOf(row);
+    if (!values) continue;
+    values.forEach(({ value, lowerBound }, round) => {
+      if (lowerBound) return;
+      const best = bestByRound[round];
+      best.set(row.test, Math.min(best.get(row.test) ?? Infinity, value));
+    });
+  }
+
   const aggregate = (entries, ratios, balanced) => {
     if (!balanced) return geometricMean(ratios);
     const groups = new Map();
@@ -480,51 +592,39 @@ function scorer(rows, tests, bestByTest) {
     });
     return geometricMean([...groups.values()].map(geometricMean));
   };
-  const machineRounds = measured[0]?.machineEstimates?.length ?? 0;
-  const perRound =
-    machineRounds > 1 &&
-    measured.every((row) => row.machineEstimates?.length === machineRounds);
-  if (!perRound) {
-    const score = (entries, balanced = false) => {
-      const ratios = entries.map(
-        (entry) => entry.time / bestByTest.get(entry.test)
-      );
-      return {
-        value: aggregate(entries, ratios, balanced),
-        flatValue: geometricMean(ratios),
-      };
-    };
-    score.machineRounds = 0;
-    return score;
-  }
-  const bestByRound = Array.from({ length: machineRounds }, (_, round) => {
-    const best = new Map();
-    for (const test of tests)
-      best.set(
-        test,
-        Math.min(
-          ...measured
-            .filter((row) => row.test === test)
-            .map((row) => row.machineEstimates[round])
-        )
-      );
-    return best;
-  });
+
   const score = (entries, balanced = false) => {
+    const values = entries.map(valuesOf);
+    const usable = entries.filter((_, i) => values[i]);
+    const usableValues = values.filter(Boolean);
     const ratios = bestByRound.map((best, round) =>
-      entries.map(
-        (entry) => entry.machineEstimates[round] / best.get(entry.test)
+      usable.map(
+        (entry, i) => usableValues[i][round].value / best.get(entry.test)
       )
     );
-    const values = ratios.map((values) => aggregate(entries, values, balanced));
+    const perRoundValues = ratios.map((round) =>
+      aggregate(usable, round, balanced)
+    );
+    const lowerBound = usableValues.some((list) =>
+      list.some((value) => value.lowerBound)
+    );
     return {
-      value: median(values),
-      range: [Math.min(...values), Math.max(...values)],
-      perRound: values,
+      value: median(perRoundValues),
       flatValue: median(ratios.map(geometricMean)),
+      lowerBound,
+      ...(perRound
+        ? {
+            range: [Math.min(...perRoundValues), Math.max(...perRoundValues)],
+            perRound: perRoundValues,
+          }
+        : {}),
     };
   };
-  score.machineRounds = machineRounds;
+  score.machineRounds = perRound ? machineRounds : 0;
+  score.valuesOf = valuesOf;
+  /** Some engine was measured exactly in every machine round. */
+  score.hasReference = (test) =>
+    bestByRound.every((best) => Number.isFinite(best.get(test)));
   return score;
 }
 
@@ -668,25 +768,56 @@ function escapeHtml(value) {
     .replaceAll("'", "&#39;");
 }
 
-/** Score cell text: incomplete frameworks are listed, never ranked. */
+/** The timed invocation that exceeded the budget (v4 logs: cold/steady). */
+export function censorPhaseLabel(phase) {
+  return (
+    {
+      pilot: "Pilot (first) invocation",
+      warmup: "Warm-up invocation",
+      probe: "Post-warmup probe",
+      sample: "Measured invocation",
+      steady: "Post-warmup invocation",
+      cold: "Cold pilot",
+    }[phase] ?? "Timed invocation"
+  );
+}
+
+/**
+ * Score cell text: incomplete frameworks are listed, never ranked; a score
+ * that contains a censored ceiling is a lower bound ("≥").
+ */
 function scoreLabel(framework) {
   return framework.unranked
     ? `not ranked: ${framework.unrankedReason}`
-    : `${framework.relativeScore.toFixed(2)}x`;
+    : `${framework.lowerBound ? "≥" : ""}${framework.relativeScore.toFixed(2)}x`;
+}
+
+/** Rank cell: exact rank, best place a lower bound allows, or none. */
+function rankLabel(framework) {
+  if (framework.unranked) return "–";
+  if (framework.lowerBound) return `≥${framework.bestPossibleRank}`;
+  return String(framework.rank);
 }
 
 /** Score range across machine rounds, e.g. "1.19–1.27x over 3 machine sets". */
 function scoreRangeLabel(framework) {
   if (framework.unranked || !framework.scoreRange) return "";
   const [low, high] = framework.scoreRange;
-  return `${low.toFixed(2)}–${high.toFixed(2)}x over ${framework.roundScores.length} machine sets`;
+  const bound = framework.lowerBound ? "≥" : "";
+  return `${bound}${low.toFixed(2)}–${bound}${high.toFixed(2)}x over ${framework.roundScores.length} machine sets`;
 }
 
 /** Whether paired machine-set score ratios cross 1 against the preceding rank. */
 function rankOverlapsPrevious(frameworks, index) {
   const current = frameworks[index];
   const previous = frameworks[index - 1];
-  if (!previous?.scoreRange || !current?.scoreRange || current.unranked)
+  if (
+    !previous?.scoreRange ||
+    !current?.scoreRange ||
+    current.unranked ||
+    current.lowerBound ||
+    previous.lowerBound
+  )
     return false;
   if (previous.roundScores?.length === current.roundScores?.length)
     return current.roundScores.some(
@@ -695,22 +826,29 @@ function rankOverlapsPrevious(frameworks, index) {
   return current.scoreRange[0] <= previous.scoreRange[1];
 }
 
+/** Frameworks with an exact rank (fully measured scored rows). */
 function rankedOnly(frameworks) {
-  return frameworks.filter((framework) => !framework.unranked);
+  return frameworks.filter(
+    (framework) => !framework.unranked && !framework.lowerBound
+  );
 }
 
 function renderRows(frameworks) {
   return frameworks
     .map((framework, index) => {
-      const winnerClass = index === 0 ? " winner" : "";
+      const winnerClass = framework.rank === 1 ? " winner" : "";
       const range = scoreRangeLabel(framework);
-      return `<tr><td class="rank">${framework.unranked ? "–" : index + 1}${rankOverlapsPrevious(frameworks, index) ? " ≈" : ""}</td><td class="framework${winnerClass}">${escapeHtml(framework.name)}</td><td class="time">${scoreLabel(framework)}${range ? `<span class="score-range">${escapeHtml(range.replace(/ over .*/, ""))}</span>` : ""}</td></tr>`;
+      const flat =
+        !framework.unranked && Number.isFinite(framework.flatScore)
+          ? `${framework.lowerBound ? "≥" : ""}${framework.flatScore.toFixed(2)}x`
+          : "";
+      return `<tr><td class="rank">${rankLabel(framework)}${rankOverlapsPrevious(frameworks, index) ? " ≈" : ""}</td><td class="framework${winnerClass}">${escapeHtml(framework.name)}</td><td class="time">${scoreLabel(framework)}${range ? `<span class="score-range">${escapeHtml(range.replace(/ over .*/, ""))}</span>` : ""}</td><td class="time flat-score">${flat}</td></tr>`;
     })
     .join("");
 }
 
 function renderBars(frameworks) {
-  frameworks = rankedOnly(frameworks);
+  frameworks = frameworks.filter((framework) => !framework.unranked);
   const maxAverage = Math.max(
     ...frameworks.map((framework) => framework.relativeScore)
   );
@@ -730,12 +868,12 @@ function renderBars(frameworks) {
       const width =
         maxAverage === 0 ? 0 : (framework.relativeScore / maxAverage) * 100;
       const color = colors[index % colors.length];
-      return `<div class="bar-row" style="--row-delay:${index * 60}ms"><div class="bar-label" title="${escapeHtml(framework.name)}">${escapeHtml(framework.name)}</div><div class="bar-track"><div class="bar-fill" style="--target-width:${width.toFixed(2)}%;--bar-color:${color}"></div></div><div class="bar-value">${framework.relativeScore.toFixed(2)}x</div></div>`;
+      return `<div class="bar-row" style="--row-delay:${index * 60}ms"><div class="bar-label" title="${escapeHtml(framework.name)}">${escapeHtml(framework.name)}</div><div class="bar-track"><div class="bar-fill" style="--target-width:${width.toFixed(2)}%;--bar-color:${color}"></div></div><div class="bar-value">${framework.lowerBound ? "≥" : ""}${framework.relativeScore.toFixed(2)}x</div></div>`;
     })
     .join("");
 }
 
-function renderPerTestComparison(frameworks, tests) {
+function renderPerTestComparison(frameworks, tests, scoredTests = []) {
   return tests
     .map((test, testIndex) => {
       const ranked = frameworks
@@ -807,7 +945,7 @@ function renderPerTestComparison(frameworks, tests) {
             .filter((entry) => entry.test === test && entry.capped)
             .map(
               (entry) =>
-                `<div class="comparison-row" title="${entry.censorPhase === "steady" ? "Post-warmup invocation" : "Cold pilot"} exceeded the invocation budget${entry.censorMachineRound ? ` on machine round ${entry.censorMachineRound}` : ""}; steady median unknown; excluded from scoring"><div class="comparison-rank">–</div><div class="comparison-name">${escapeHtml(framework.name)}</div><div class="comparison-bar"></div><div class="comparison-time">&gt;${formatTime(entry.time)} ms</div><div class="comparison-delta">CENSORED</div></div>`
+                `<div class="comparison-row" title="${censorPhaseLabel(entry.censorPhase)} exceeded the invocation budget${entry.censorMachineRound ? ` on machine round ${entry.censorMachineRound}` : ""}; steady median unknown; ${scoredTests.includes(test) ? "scored at its machine round's ceiling as a lower bound" : "diagnostic scenario: not scored, ranking unaffected"}"><div class="comparison-rank">–</div><div class="comparison-name">${escapeHtml(framework.name)}</div><div class="comparison-bar"></div><div class="comparison-time">&gt;${formatTime(entry.time)} ms</div><div class="comparison-delta">CENSORED</div></div>`
             )
         )
         .join("");
@@ -818,7 +956,7 @@ function renderPerTestComparison(frameworks, tests) {
             .filter((entry) => entry.test === test && entry.partial)
             .map(
               (entry) =>
-                `<div class="comparison-row" title="${entry.machines}/${entry.totalMachines} machines measured; censored machine rounds: ${entry.censoredMachineRounds.join(", ")}; median of measured machines only; excluded from the common core score"><div class="comparison-rank">–</div><div class="comparison-name">${escapeHtml(framework.name)}</div><div class="comparison-bar"></div><div class="comparison-time">${formatTime(entry.time)} ms</div><div class="comparison-delta">${entry.machines}/${entry.totalMachines} measured · PARTIAL</div></div>`
+                `<div class="comparison-row" title="${entry.machines}/${entry.totalMachines} machines measured; censored machine rounds: ${entry.censoredMachineRounds.join(", ")}; measured machines are exact, censored machines are scored at their ceiling as a lower bound"><div class="comparison-rank">–</div><div class="comparison-name">${escapeHtml(framework.name)}</div><div class="comparison-bar"></div><div class="comparison-time">${formatTime(entry.time)} ms</div><div class="comparison-delta">${entry.machines}/${entry.totalMachines} measured · PARTIAL</div></div>`
             )
         )
         .join("");
@@ -1007,21 +1145,23 @@ function renderLeaderboardCards(frameworks, tests) {
     .map((framework, index) => {
       const relative = framework.unranked
         ? "incomplete"
-        : index === 0 || fastestAverage === 0
+        : framework.rank === 1 || fastestAverage === 0
           ? "baseline"
-          : `+${(((framework.relativeScore - fastestAverage) / fastestAverage) * 100).toFixed(1)}%`;
+          : `${framework.lowerBound ? "≥" : ""}+${(((framework.relativeScore - fastestAverage) / fastestAverage) * 100).toFixed(1)}%`;
 
       return `
-        <article class="leader-card${index === 0 ? " leader-card-top" : ""}" style="--card-delay:${index * 45}ms">
+        <article class="leader-card${framework.rank === 1 ? " leader-card-top" : ""}" style="--card-delay:${index * 45}ms">
           <div class="leader-head">
-            <span class="leader-rank">${framework.unranked ? "–" : `#${index + 1}`}</span>
+            <span class="leader-rank">${framework.unranked ? "–" : `#${rankLabel(framework)}`}</span>
             <span class="leader-delta">${relative}</span>
           </div>
           <h3>${escapeHtml(framework.name)}</h3>
           <div class="leader-time">${
             framework.unranked
               ? `not ranked <span>${escapeHtml(framework.unrankedReason)}</span>`
-              : `${framework.relativeScore.toFixed(2)}x <span>family balanced</span>`
+              : framework.lowerBound
+                ? `${scoreLabel(framework)} <span>lower bound: ${framework.censoredTests.length} censored rows scored at their ceiling; no exact rank</span>`
+                : `${framework.relativeScore.toFixed(2)}x <span>family balanced</span>`
           }</div>
           <div class="leader-meta">
             ${scoreRangeLabel(framework) ? `<span>${escapeHtml(scoreRangeLabel(framework))}${rankOverlapsPrevious(frameworks, index) ? ", overlaps #" + index : ""}</span>` : ""}
@@ -1029,7 +1169,7 @@ function renderLeaderboardCards(frameworks, tests) {
             <span>${framework.entries.filter((entry) => entry.capped).length} censored</span>
             <span>Stress coverage: ${coverageLabel(framework.stressCoverage)}</span>
             <span>Lifecycle capability: ${coverageLabel(framework.capabilityCoverage)}</span>
-            ${Number.isFinite(framework.flatScore) ? `<span>Legacy flat score: ${framework.flatScore.toFixed(2)}x</span>` : ""}
+            ${Number.isFinite(framework.flatScore) ? `<span>Flat geometric mean (secondary, not ranked): ${framework.lowerBound ? "≥" : ""}${framework.flatScore.toFixed(2)}x</span>` : ""}
             ${framework.failedTests.length ? `<span>${framework.failedTests.length} failed</span>` : ""}
           </div>
         </article>
@@ -1129,7 +1269,7 @@ function uncertaintyText(parsed) {
     : machines > 1
       ? ""
       : " The leaderboard score has no interval of its own: it was measured on one VM per scenario, and different scenarios ran on different CPU models.";
-  return `${design} ${interval}${score} Each workload group has equal weight in the overall score; the legacy flat score is also shown. With repeated estimates, ≈ and decisive wins use paired ratios on the same machine (or matched process rounds on one machine), rather than overlapping absolute time ranges. These descriptive ranges are not 95% confidence intervals. Single-process comparisons use median intervals. Censored rows record an invocation budget exceedance (cold for creation, post-warmup for steady workloads in protocol v3), not a median or its lower bound. Partial rows retain measured machines with their coverage. Neither censoring nor stress failures remove a framework from the core leaderboard; incomplete core scenarios are excluded for every participant. All intervals describe repeat measurements of this run, not the speed of a runtime on other hardware.`;
+  return `${design} ${interval}${score} Each workload group with at least ${parsed.minGroupScenarios} scored scenarios has equal weight in the overall score; rows of smaller groups are diagnostics, and the flat geometric mean over the scored rows is shown as a secondary, unranked metric. With repeated estimates, ≈ and decisive wins use paired ratios on the same machine (or matched process rounds on one machine), rather than overlapping absolute time ranges. These descriptive ranges are not 95% confidence intervals. Single-process comparisons use median intervals. Censored rows record an invocation budget exceedance (cold for creation, post-warmup for steady workloads in protocol v3), not a median. In the score a censored machine round contributes its ceiling as a lower bound of the row's time; the framework's score is then a lower bound (≥) and it gets no exact rank. The censor ceiling of a scenario is decided after every participant's probe in that machine round. Partial rows keep their measured machines exact. Censoring never removes a scenario from other participants' scores; a core scenario is excluded for everybody only when evidence is missing or no engine was measured exactly. All intervals describe repeat measurements of this run, not the speed of a runtime on other hardware.`;
 }
 
 function renderBenchmarkInterpretation(parsed) {
@@ -1153,7 +1293,8 @@ function renderBenchmarkInterpretation(parsed) {
       <div class="interpretation-copy">
         <p>${escapeHtml(winner.name)} has the strongest relative profile in this run${runnerUp ? `, ${averageLead.toFixed(1)}% ahead of ${escapeHtml(runnerUp.name)} by geometric mean` : ""}. It takes ${winnerWinCount} of ${tests.length} scenarios decisively${runnerUp ? `, while ${escapeHtml(runnerUp.name)} takes ${runnerUpWinCount}` : ""}.</p>
         <p>${escapeHtml(uncertaintyText(parsed))} Hover a row for its interval and noise.</p>
-        <p>Interpret wins through the scenario taxonomy: creation, update, pull/push propagation, dynamic dependency churn, large graphs, lifecycle pressure, and memory behavior can favor different runtimes.</p>
+        <p>Interpret wins through the scenario taxonomy: creation, update, pull/push propagation, object publication, large graphs, lifecycle pressure, and memory behavior can favor different runtimes.</p>
+        ${frameworks.some((framework) => framework.lowerBound && !framework.unranked) ? `<p>Lower bounds, no exact rank: ${frameworks.filter((framework) => framework.lowerBound && !framework.unranked).map((framework) => `${escapeHtml(framework.name)} (${escapeHtml(scoreLabel(framework))}, best possible place ${framework.bestPossibleRank}; ${framework.censoredTests.length} censored)`).join("; ")}. A censored row's time is only known to exceed its ceiling, so these scores can only be higher.</p>` : ""}
         ${incomplete.length ? `<p>Not ranked: ${incomplete.map((framework) => `${escapeHtml(framework.name)} (${framework.failedTests.length} failed; ${framework.censoredTests.length} censored)`).join("; ")}. Scoring incomplete measurements over only their completed scenarios would rank them on an easier workload set. Completed rows still appear in per-test cards.</p>` : ""}
       </div>
     </section>
@@ -1201,8 +1342,8 @@ function renderEnvironment({ meta = {}, packages = {} }) {
     .join("");
   if (!settings && !versions && !machines) return "";
   const warning =
-    meta.semantics && meta.semantics !== "v4"
-      ? `<p class="note">This log uses semantics ${escapeHtml(meta.semantics)}; do not compare it with v4 runs.</p>`
+    meta.semantics && meta.semantics !== "v5"
+      ? `<p class="note">This log uses semantics ${escapeHtml(meta.semantics)}; do not compare it with v5 runs.</p>`
       : meta.measurement !== "v3"
         ? '<p class="note">This log predates measurement protocol v3. Its original cold-pilot censoring is retained; fresh measurements are required to apply post-warmup censoring.</p>'
         : "";
@@ -1964,7 +2105,8 @@ export function renderResultsPage(parsed, options = {}) {
 <main>
   ${renderSpotlight(frameworks, parsed.commonTests)}
   ${renderStatCards(frameworks, parsed.commonTests, generatedAt, sourceLabel)}
-  <p class="meta">${tests.length} scenarios total · ${parsed.commonTests.length} in core performance score · ${parsed.stressTests.length} stress / scalability scenarios · ${parsed.capabilityTests.length} lifecycle capability scenarios · ${parsed.excludedCoreTests.length} core scenarios excluded for all participants (missing or incomplete evidence).</p>
+  <p class="meta">${tests.length} scenarios total · ${parsed.commonTests.length} in core performance score (${parsed.scoredGroups.length} workload groups) · ${parsed.diagnosticTests.length} core diagnostic scenarios (group below ${parsed.minGroupScenarios} scenarios) · ${parsed.stressTests.length} stress / scalability scenarios · ${parsed.capabilityTests.length} lifecycle capability scenarios · ${parsed.excludedCoreTests.length} core scenarios excluded for all participants (missing evidence or no exact measurement).</p>
+  ${parsed.diagnosticTests.length ? `<details class="card"><summary>Core diagnostic scenarios (published, not in the overall score)</summary><p class="note">A workload group enters the family-balanced score only with at least ${parsed.minGroupScenarios} independent scored scenarios; until then its rows are shown per test and do not get a 1/G share of every score.</p><ul>${parsed.diagnosticTests.map((test) => `<li>${escapeHtml(test)} (${escapeHtml(parsed.rows.find((row) => row.test === test).group)})</li>`).join("")}</ul></details>` : ""}
   ${parsed.excludedCoreTests.length ? `<details class="card"><summary>Core scenarios excluded from every score</summary><ul>${parsed.excludedCoreTests.map((test) => `<li>${escapeHtml(test)}</li>`).join("")}</ul></details>` : ""}
   ${renderTestFilter(tests)}
 
@@ -1978,11 +2120,12 @@ export function renderResultsPage(parsed, options = {}) {
               <th class="rank">#</th>
               <th>Framework</th>
               <th class="time">Rel.</th>
+              <th class="time" title="Flat geometric mean over the same scored rows: a secondary metric, never ranked">Flat</th>
             </tr>
           </thead>
           <tbody>${renderRows(frameworks)}</tbody>
         </table>
-      <p class="note">Family-balanced geometric mean across ${parsed.commonTests.length} shared core scenarios: average within each workload group, then give groups equal weight${parsed.machineRounds ? `; median of ${parsed.machineRounds} machine-set scores, with their range. ≈ marks paired score ratios crossing 1` : ""}. Core correctness failures prevent ranking. Censored, partial or missing core scenarios are excluded from every participant's score. Stress and lifecycle results describe coverage separately.</p>
+      <p class="note">Family-balanced geometric mean across ${parsed.commonTests.length} shared core scenarios: average within each workload group, then give the ${parsed.scoredGroups.length} groups with at least ${parsed.minGroupScenarios} scored scenarios equal weight${parsed.machineRounds ? `; median of ${parsed.machineRounds} machine-set scores, with their range. ≈ marks paired score ratios crossing 1` : ""}. Flat is the plain geometric mean over the same rows, shown to expose how much the result depends on the grouping; it is not ranked. Core correctness failures prevent ranking. A censored row is scored at its machine round's ceiling: the framework's score is then a lower bound (≥), it gets no exact rank, and ≥k is the best place that bound allows. Censoring never removes a scenario from other participants' scores. Stress and lifecycle results describe coverage separately.</p>
       </article>
       <section class="leader-grid">
         ${renderLeaderboardCards(frameworks, parsed.commonTests)}
@@ -2000,7 +2143,7 @@ export function renderResultsPage(parsed, options = {}) {
   <section class="card remarks">
     <h2>Core Performance Scenarios</h2>
     <p class="meta">Every card ranks frameworks for a single scenario, so outliers and specialists stay visible.</p>
-    <div class="comparison-grid">${renderPerTestComparison(frameworks, parsed.coreTests)}</div>
+    <div class="comparison-grid">${renderPerTestComparison(frameworks, parsed.coreTests, parsed.commonTests)}</div>
   </section>
   ${parsed.stressTests.length ? `<section class="card remarks"><h2>Stress / Scalability Suite</h2><p class="meta">Large graph scenarios show scaling limits. Failures, censoring and partial machine coverage remain visible and do not change core eligibility or score.</p><div class="comparison-grid">${renderPerTestComparison(frameworks, parsed.stressTests)}</div></section>` : ""}
   ${parsed.capabilityTests.length ? `<section class="card remarks"><h2>Lifecycle Capability Scenarios</h2><p class="meta">Native lifecycle support is reported separately from core performance.</p><div class="comparison-grid">${renderPerTestComparison(frameworks, parsed.capabilityTests)}</div></section>` : ""}

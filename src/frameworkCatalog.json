@@ -110,13 +110,13 @@
   },
   {
     "id": "solid-signals-2",
-    "name": "@solidjs/signals 2 RC",
+    "name": "@solidjs/signals 2",
     "module": "solidSignals2",
     "export": "solidSignals2Framework"
   },
   {
     "id": "solid-2",
-    "name": "SolidJS 2 RC",
+    "name": "SolidJS 2",
     "module": "solidJs2",
     "export": "solid2Framework"
   },

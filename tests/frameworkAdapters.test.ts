@@ -4,8 +4,8 @@ import { fixtureScope } from "../src/util/fixtureScope";
 
 const explicitCommitAdapters = new Set([
   "@solidjs/signals",
-  "@solidjs/signals 2 RC",
-  "SolidJS 2 RC",
+  "@solidjs/signals 2",
+  "SolidJS 2",
   "@reactively",
   "$mol_wire",
   "Oby",

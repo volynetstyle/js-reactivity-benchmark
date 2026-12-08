@@ -171,7 +171,7 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-packageExtensionsChecksum: sha256-jUli9xWI7n2ShvuvJG1FCuWqIn6Wz23BsELNkDe48yQ=
+packageExtensionsChecksum: sha256-uvNwy+0+qgoCZRKQHrH8yC6yxD7LdsdS/tV6pI3JdhI=
 
 importers:
 
@@ -181,14 +181,14 @@ importers:
         specifier: 2.0.0
         version: 2.0.0
       '@angular/core':
-        specifier: 22.2.6
-        version: 22.2.6(rxjs@7.8.2)
+        specifier: 22.3.2
+        version: 22.3.2(rxjs@7.8.2)
       '@maverick-js/signals':
         specifier: 6.0.0
         version: 6.0.0
       '@pravosleva/reactive-engine':
-        specifier: 3.0.0
-        version: 3.0.0(@angular/core@22.2.6(rxjs@7.8.2))(react@19.2.5)
+        specifier: 3.1.0
+        version: 3.1.0(@angular/core@22.3.2(rxjs@7.8.2))(react@19.2.5)
       '@preact/signals-core':
         specifier: 1.14.5
         version: 1.14.5
@@ -205,11 +205,11 @@ importers:
         specifier: 3.0.3
         version: 3.0.3(@volynets/reflex-runtime@1.2.2)
       '@vue/reactivity':
-        specifier: 3.5.45
-        version: 3.5.45
+        specifier: 3.5.47
+        version: 3.5.47
       '@zakkster/lite-signal':
-        specifier: 1.5.2
-        version: 1.5.2
+        specifier: 1.6.0
+        version: 1.6.0
       alien-signals:
         specifier: 3.2.1
         version: 3.2.1
@@ -217,11 +217,11 @@ importers:
         specifier: 0.9.1
         version: 0.9.1
       cellx:
-        specifier: 2.4.0
-        version: 2.4.0(@artalar/act@3.2.1)(@frp-ts/core@1.0.0-beta.6(tslib@2.9.1))(@preact/signals-core@1.14.5)(@reatom/core@1001.3.0)(@webreflection/signal@2.1.2)(alien-signals@3.2.1)(effector@23.4.4)(mobx@7.1.7)(mol_wire_lib@1.0.1846)(nanostores@1.1.0)(s-js@0.4.9)(solid-js@1.9.19)(spred@0.34.0)(usignal@0.10.0)(whatsup@2.6.0)
+        specifier: 3.0.1
+        version: 3.0.1
       compostate:
-        specifier: 1.0.1
-        version: 1.0.1(react@19.2.5)
+        specifier: 1.0.2
+        version: 1.0.2(react@19.2.5)
       dalien-signals:
         specifier: 3.2.1
         version: 3.2.1
@@ -229,20 +229,20 @@ importers:
         specifier: 0.8.0-alpha.2
         version: 0.8.0-alpha.2
       mobx:
-        specifier: 7.1.7
-        version: 7.1.7
+        specifier: 7.1.8
+        version: 7.1.8
       mol_wire_lib:
-        specifier: 1.0.1846
-        version: 1.0.1846
+        specifier: 1.0.1863
+        version: 1.0.1863
       oby:
         specifier: 15.1.2
         version: 15.1.2
       reflex-quant:
-        specifier: 1.2.0
-        version: 1.2.0
+        specifier: 1.4.0
+        version: 1.4.0
       rescript-signals:
-        specifier: 3.2.0
-        version: 3.2.0
+        specifier: 3.3.0
+        version: 3.3.0
       s-js:
         specifier: 0.4.9
         version: 0.4.9
@@ -253,17 +253,17 @@ importers:
         specifier: 0.1.5
         version: 0.1.5
       solid-js:
-        specifier: 1.9.19
-        version: 1.9.19
+        specifier: 1.9.20
+        version: 1.9.20
       solid-js-2:
-        specifier: npm:solid-js@2.0.0-rc.20
-        version: solid-js@2.0.0-rc.20
+        specifier: npm:solid-js@2.0.5
+        version: solid-js@2.0.5
       solid-signals-2:
-        specifier: npm:@solidjs/signals@2.0.0-rc.20
-        version: '@solidjs/signals@2.0.0-rc.20'
+        specifier: npm:@solidjs/signals@2.0.5
+        version: '@solidjs/signals@2.0.5'
       svelte:
-        specifier: 5.57.3
-        version: 5.57.3
+        specifier: 5.60.2
+        version: 5.60.2
       usignal:
         specifier: 0.10.0
         version: 0.10.0
@@ -274,8 +274,8 @@ importers:
         specifier: 0.2.0
         version: 0.2.0(valtio@2.3.2(react@19.2.5))
       vue-reactivity-3.6:
-        specifier: npm:@vue/reactivity@3.6.0-rc.14
-        version: '@vue/reactivity@3.6.0-rc.14'
+        specifier: npm:@vue/reactivity@3.6.0-rc.18
+        version: '@vue/reactivity@3.6.0-rc.18'
     devDependencies:
       '@types/node':
         specifier: 26.6.6
@@ -301,11 +301,11 @@ packages:
   '@amadeus-it-group/tansu@2.0.0':
     resolution: {integrity: sha512-KebRcEFWkdKix1vN12Y8cuGWdWKqkCzXiesXnxSAZbEULBDlPwm0sey+ygP98PudM1gBygtiWyWzGTeAL5+jIw==}
 
-  '@angular/core@22.2.6':
-    resolution: {integrity: sha512-atESNSPsM0dBXU88aDtByBP4W/wb8USbhL16lsePyxBvAWtM1Xn7QBB489QTmHpY6VCXHnqMhXWcrZsDpoIBsw==}
+  '@angular/core@22.3.2':
+    resolution: {integrity: sha512-THyY+jSSkwvqp4DdA56RWwt3aHGMzEfe9cHeWELr7TKoFG2nQAaaXtD6t/eDiX/TQQpNmjZa/KZLOIUYbPH/iQ==}
     engines: {node: ^22.22.3 || ^24.15.0 || >=26.0.0}
     peerDependencies:
-      '@angular/compiler': 22.2.6
+      '@angular/compiler': 22.3.2
       rxjs: ^6.5.3 || ^7.4.0
       zone.js: ~0.15.0 || ~0.16.0
     peerDependenciesMeta:
@@ -313,9 +313,6 @@ packages:
         optional: true
       zone.js:
         optional: true
-
-  '@artalar/act@3.2.1':
-    resolution: {integrity: sha512-M+I5FlpOjKfwPyiGTzG0H+tZRE252mkNfMAJM0EGoNXgjlfakunriOZ6h12+RP6ed6awbB3kKh72R8AHg4OZDg==}
 
   '@esbuild/aix-ppc64@0.28.2':
     resolution: {integrity: sha512-XExcO+dvLKvVtNTibSTBej1NCAbaGhWn9Ww1ZPx80qsahhPFe/8jgWP0IchNe0F3HwkU7n8ejhH8bjonqht8mQ==}
@@ -473,16 +470,6 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@frp-ts/core@1.0.0-beta.6':
-    resolution: {integrity: sha512-vAv0Qlw6oJsfqMcQLMQxQYteNiPHahKIrmYXoF7i0jRzr9U4pXai/ZNpqEBpnsZc4PM8znF3DoBbPMxzvI84Zg==}
-    peerDependencies:
-      tslib: ^2.3.1
-
-  '@frp-ts/utils@1.0.0-beta.6':
-    resolution: {integrity: sha512-nAcc5L3N3ZxuiISyOAfC0YEvPKI7Zoj2hdEumX2ZnmYARzjMTshTnpECwW4vAkroEI6cjHAfLqqjK9XObZlQ1A==}
-    peerDependencies:
-      tslib: ^2.3.1
-
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
 
@@ -505,8 +492,8 @@ packages:
   '@oxc-project/types@0.156.0':
     resolution: {integrity: sha512-1Duyg48TdJNdyhEB8Xn1L36bT9Pv6GUtlKjHxOys8xkaF/rQq3XJE+bAurSK/AgIz5mGFsb77cn9Pb20+WCScw==}
 
-  '@pravosleva/reactive-engine@3.0.0':
-    resolution: {integrity: sha512-PBPhmi/CLI2XynzYqUDWPKc0Y8ZSQDr2Q3L9ec7D81I1bWdTgbY0YyepxSqHW99AGDgM1K0kO4axz4usbunXtQ==}
+  '@pravosleva/reactive-engine@3.1.0':
+    resolution: {integrity: sha512-GPpPzi+tPoM6+cjSNqp4nTZlwe11BaZnW8FDPrgcXENYY5JcGJ8VIgqLsqFA94yWfnjrbhM+As/FjlAzSmWpCQ==}
     engines: {node: '>=22.20.0'}
     peerDependencies:
       '@angular/core': '>=16.0.0'
@@ -535,8 +522,8 @@ packages:
   '@rescript/runtime@12.3.1':
     resolution: {integrity: sha512-yTM0iTl6owyA37UEtPAZR0A3G1kFffJWb+UE6+rcG/N2kxYQnuSlNDfVvsry7l8O+o/ME6QE7Zt7efjCDGM3xg==}
 
-  '@riim/event@0.2.1':
-    resolution: {integrity: sha512-GNyY6RI5aWOWaaNS8BpaUaAmbR93t1ptK9pDnnwYVZUf2nivdZjLx1bQfdJdHzIG9yZF8Xgj5o4GIyeBR38oNg==}
+  '@riim/event@0.3.0':
+    resolution: {integrity: sha512-Y9pgMKkZ8uIhON7fzwDNdCrw7hdcDzZe72JyVPxX4dm5PjBlin0d3Www8XhjbH/omRBKGZSAyslNH3kGoM1png==}
 
   '@rolldown/binding-android-arm-eabi@1.2.18':
     resolution: {integrity: sha512-ubTG+4KlidvioxjOFdsdEa2F6JVGZb8m2ByJUqQ7fYzUeT1cEn194POcsQ10PKH4p//q0YQn4SB3YpSuzcA1Yg==}
@@ -640,8 +627,8 @@ packages:
   '@solidjs/signals@0.13.13':
     resolution: {integrity: sha512-4FrkhyvbAT5V6vprmv9Qoi5DAMzo25zkTa7ifEH1W1pwtU6N95ErEZZot8j2rm+KIRYlto9Kq0dzn6nNRdW/uA==}
 
-  '@solidjs/signals@2.0.0-rc.20':
-    resolution: {integrity: sha512-BIL5dKm0dAtPGsCEuLSNw60spDbmYG5QFK+aHUxPIgPLweA8IeJKd62DiqqqU/jqX0x39ty31GoP1n+ZINkrcg==}
+  '@solidjs/signals@2.0.5':
+    resolution: {integrity: sha512-oiqlo1pQYs6YjXqmdHv7Iw8K8LPUeez0JHrLCViZg7JfPGyF+0yTjPLoI9tsW6GIla6dPwFuVX+1ChSWpuGugQ==}
     engines: {node: '>=22.12.0'}
 
   '@standard-schema/spec@1.1.0':
@@ -806,38 +793,20 @@ packages:
     peerDependencies:
       '@volynets/reflex-runtime': ^1.2.2
 
-  '@vue/reactivity@3.5.45':
-    resolution: {integrity: sha512-WqkyubNWpI4OYBOipSrjIssMdJO8K1i9Zts/Wm8Er10/0msOEwCyWWWvZnAI7WW3kQsTong6DJp8Cbb+vd4cPA==}
+  '@vue/reactivity@3.5.47':
+    resolution: {integrity: sha512-6iuspHOyn9yenqhwELQiOeBa+JX3bpLVadwg8cwNkslqcOJZHuSUsbF7EUw92nV4ifKjZzF78EQnLThHwOnfAA==}
 
-  '@vue/reactivity@3.6.0-rc.14':
-    resolution: {integrity: sha512-unXYFdF+dewQAvu8jGYJdoOajAhiVKrSl0Em3KcNeOQ97pCBWlunlPFHwsO23ZOpTe8FA7LN4luMua6Zgw8LLg==}
+  '@vue/reactivity@3.6.0-rc.18':
+    resolution: {integrity: sha512-CI08AcdRwOyvRNmgeJs75T9fJaU09XFUMRGAnc7tQyYuCMuEwh/Kavv+ux2YA9Me2S85enLlbwYG4GZwz1OaGQ==}
 
-  '@vue/shared@3.5.45':
-    resolution: {integrity: sha512-ue9fgHmVNPlP7iW3+cxoBX/Cnlw53dHlVSw0JKGY6z1lObg8pHoj928M2nzG4/yVsMZ3NaRZ2s2z61uC16NDwQ==}
+  '@vue/shared@3.5.47':
+    resolution: {integrity: sha512-MrIBiAoWPEs9NBg2ZElTghaUMDfpVL+Zbogw31saY9vmHXShBncOAUzuYkAVASRWB3AsDhgCcn8L9LDG7Lez2Q==}
 
-  '@vue/shared@3.6.0-rc.14':
-    resolution: {integrity: sha512-8iUVvtw6zblwDikaE7v/tTkXSX75EeqFC54cUn/ICk46u7MIB6HA3+c2vcaQZ2fb1DYXQ49IcvKvStea9S0Iow==}
+  '@vue/shared@3.6.0-rc.18':
+    resolution: {integrity: sha512-slz192kIIG89b/8C+DJ+aQQAq9Q9TJzbr69lZrx0mj00SYxjQ4fX0dSr20VonUdqfBGGruILizqpQ8IKBKJcgA==}
 
-  '@webreflection/signal@2.1.2':
-    resolution: {integrity: sha512-0dW0fstQQkIt588JwhDiPS4xgeeQcQnBHn6MVInrBzmFlnLtzoSJL9G7JqdAlZVVi19tfb8R1QisZIT31cgiug==}
-
-  '@whatsup/core@2.6.0':
-    resolution: {integrity: sha512-i4qETnKlDr1KCSwnURSC97maefNbj26Fn/tZlWPbimI35re/NnVCOrJ7jsQOjkZuWu7lDur1Y76cR4DtKmv6sg==}
-
-  '@whatsup/cssx@2.6.0':
-    resolution: {integrity: sha512-7TRWGfoWhRXK/PUaJQhziX20GYWqbBANu+oJnDy1QEVDw55b4IX4m+0Z5M8aX3y+IrPVOueUhfhSHhmZKTsXhQ==}
-
-  '@whatsup/equals@2.6.0':
-    resolution: {integrity: sha512-+S1eMR3JPqHtjr5Hrrxwdvq8AaIpCnF+B+hGkePHVkTqHnl2VnQ2VAWoXkKvZSey7pOcV647GvsJ6zCpgW21Qg==}
-
-  '@whatsup/jsx@2.6.0':
-    resolution: {integrity: sha512-rdYkWIop/DnHyobK8Fm+8XDKO6Qg8Uo8kPQqwYxxS8zJxh+K98iOmFHEszraHLlw1YQql8jJnfRfPYkVr6QwTA==}
-
-  '@whatsup/route@2.6.0':
-    resolution: {integrity: sha512-sD0wNwCaYDObE3p35pvQunjBudatrACVHz3UYyLVVKagrkpXbHCMMPaej95iZE+VnOsXFxpebnB23d4V5256Fw==}
-
-  '@zakkster/lite-signal@1.5.2':
-    resolution: {integrity: sha512-v3Io8ADBRTbaWNMnKAdBH0dnwxY+8ZM9H+zscanH56lHzod6FuQFClIgl5Zr+fLJMkJbJox1XzBZ1W/kgWYZpw==}
+  '@zakkster/lite-signal@1.6.0':
+    resolution: {integrity: sha512-DwxrUSnBtrzRBUZ0quOM4c18y+a76qK87zlBx6zYRLau3syY9EWw7YKmz2O38M6H513Wn/M2JV81SYOrogVjJQ==}
     engines: {node: '>=18'}
 
   acorn@8.19.0:
@@ -863,24 +832,8 @@ packages:
     resolution: {integrity: sha512-qIj0G9wZbMGNLjLmg1PT6v2mE9AH2zlnADJD/2tC6E00hgmhUOfEB6greHPAfLRSufHqROIUTkw6E+M3lH0PTQ==}
     engines: {node: '>= 0.4'}
 
-  cellx@2.4.0:
-    resolution: {integrity: sha512-bUzQEGUWidGVhE/8bzF2zEfDKXV/U+gIPi/yrfNgPy0O/6m01QaTIw/B0/7e05I4IWOUC9hCgOPhbkiiZW0Q0A==}
-    peerDependencies:
-      '@artalar/act': 3.2.1
-      '@frp-ts/core': 1.0.0-beta.6
-      '@preact/signals-core': 1.13.0
-      '@reatom/core': 3.10.3
-      '@webreflection/signal': 2.1.2
-      alien-signals: 3.1.2
-      effector: 23.4.4
-      mobx: 6.15.0
-      mol_wire_lib: 1.0.1682
-      nanostores: 1.1.0
-      s-js: 0.4.9
-      solid-js: 1.9.11
-      spred: 0.34.0
-      usignal: 0.10.0
-      whatsup: 2.6.0
+  cellx@3.0.1:
+    resolution: {integrity: sha512-8g8hpTYZRh+alu1o8AmeU/5zmZ8nh489EdmO1/uGxYwQA011RURkCllTnnMbx/F/nbnwWQ7Ad/cucKMsWNPsFw==}
 
   chai@6.3.0:
     resolution: {integrity: sha512-XWAtwJ6OHO+tj0EKCs0Y2UamnyOxseZWltU4x2U2wh8g4AigdjwvtUjvLP2tqkA/avxHEtzxNaqGq/YGNwckKg==}
@@ -890,8 +843,8 @@ packages:
     resolution: {integrity: sha512-eYm0QWBtUrBWZWG0d386OGAw16Z995PiOVo2B7bjWSbHedGl5e0ZWaq65kOGgUSNesEIDkB9ISbTg/JK9dhCZA==}
     engines: {node: '>=6'}
 
-  compostate@1.0.1:
-    resolution: {integrity: sha512-SmhIeIVpAD9GKYjWfTgLrgzvVrVM3QDywFA8jGYbRgQwKcunuGUm+gIuY8nHH9J+phJXFCB6s1CsKG6xX2A1Jg==}
+  compostate@1.0.2:
+    resolution: {integrity: sha512-Tjn0NWTZ8XFEa6XxBpT95pMNaIB9lXEzJrS1tc/pant7IzOnZeBo9hd5w5tWigky80n5MW/0i8wlNMhNtFqUZw==}
     engines: {node: '>=18'}
     peerDependencies:
       preact: ^10
@@ -912,12 +865,9 @@ packages:
     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
     engines: {node: '>=8'}
 
-  devalue@5.9.4:
-    resolution: {integrity: sha512-sPAT4pztbu6586/hrhOnMKS17IJrvg12mXiSPSS3W5qDeN2RGgvZ0diZCm31dBbnevfVmujNO3IM2wrS4Y2Rhg==}
-
-  effector@23.4.4:
-    resolution: {integrity: sha512-QkZboRN28K/iwxigDhlJcI3ux3aNbt8kYGGH/GkqWG0OlGeyuBhb7PdM89Iu+ogV8Lmz16xIlwnXR2UNWI6psg==}
-    engines: {node: '>=11.0.0'}
+  devalue@6.0.4:
+    resolution: {integrity: sha512-8L3d5HaKt6/wnWKRtwmJu7qrLM6YiGb6mxktIFfgjQzQzIAR5vAZdHioZv/252Pp4SN/xu47oxe7RlwoZzWTTA==}
+    engines: {node: '>=18'}
 
   es-module-lexer@2.3.2:
     resolution: {integrity: sha512-poHGpORABojJJucnV9KbOavETW8lBVnphkW77ER5/BQ5Fz7oXSoCNek7IH3vR5nRjdsEz926ibFYX8KtLQmdyw==}
@@ -930,8 +880,8 @@ packages:
   esm-env@1.2.2:
     resolution: {integrity: sha512-Epxrv+Nr/CaL4ZcFGPJIYLWFom+YeV1DqMLHJoEd9SYRxNbaFruBwfEX/kkHUJf55j2+TUbmDcmuilbP1TmXHA==}
 
-  esrap@2.4.0:
-    resolution: {integrity: sha512-CQPcneEHw/czj32uwQC52nYnax8H4SXt25FCM+LIwGZ49cMIxpOj3bP8wmzcI+Z0HIy5KkClaPhRLfCySzwHPA==}
+  esrap@2.4.2:
+    resolution: {integrity: sha512-WpVZsWnSheHBy+fGrO/0duwnbe6ODZH1QyBbjupreSCJGojaBWRncrq+HVeIJ8eHQjEwSJg9hC4yPJyNVOrpqg==}
     peerDependencies:
       '@typescript-eslint/types': ^8.2.0
     peerDependenciesMeta:
@@ -1051,20 +1001,16 @@ packages:
   magic-string@1.4.3:
     resolution: {integrity: sha512-z12OxmaPGE0F4xlpGdjuAUckipLpQlTAuAmyGhNoD7ODpYUzvDfvtxUbjM/jwznyP178oju/KDdyi220wNJ0RQ==}
 
-  mobx@7.1.7:
-    resolution: {integrity: sha512-fzFPm0u0xHxrAyjFsjfA/a99JgyvLh8R/bnTe7uD37cwbO5O7OUrv/e6Q4rlYdBGCf3rR/pVvh1OVMPF10ghng==}
+  mobx@7.1.8:
+    resolution: {integrity: sha512-jKBLu8+6ok7eNuN4mmUT29VsSUnAsK+vNPzXF8uJ1qmlaiUGTgHo2CFGfRoNUsDhq5ctKVZhV0R3S7elrEDZww==}
 
-  mol_wire_lib@1.0.1846:
-    resolution: {integrity: sha512-ss+qSzZNLwnM9n5K1SqqcDyy3Trt/+YRkUbCkhkyDE+sl08+uHB8V0ZWAc1Ge5jKaiAlealcoNIm+Fqh0P8RQQ==}
+  mol_wire_lib@1.0.1863:
+    resolution: {integrity: sha512-SohlRFMD1r2LKvUw7Md8lv073LZ2rnhUm10vekdzrzxF9hZPU5tnwagEiVCOaADEryV9I/k68XyuswrY6N+rpQ==}
 
   nanoid@3.3.20:
     resolution: {integrity: sha512-uKdg2G3GNCKQn9byYOpxbGqrT2fGO5KRt5J/8b3pok8rT6qxGWF6hxMyJiEYtAf+FVyYuD9hRaDqX5uPFYJ4ZQ==}
     engines: {node: ^10 || ^12 || ^13.7 || ^14 || >=15.0.1}
     hasBin: true
-
-  nanostores@1.1.0:
-    resolution: {integrity: sha512-yJBmDJr18xy47dbNVlHcgdPrulSn1nhSE6Ns9vTG+Nx9VPT6iV1MD6aQFp/t52zpf82FhLLTXAXr30NuCnxvwA==}
-    engines: {node: ^20.0.0 || >=22.0.0}
 
   obug@3.0.0:
     resolution: {integrity: sha512-5vvB5+W7ePv+p3uqxi+RcW1XAzLW0/hxt3/4X4Lc4qHudzOhmBiBwOY6DRob4WnanAEGvNcLjF+KNOufrUoEQw==}
@@ -1096,12 +1042,12 @@ packages:
     resolution: {integrity: sha512-llUJLzz1zTUBrskt2pwZgLq59AemifIftw4aB7JxOqf1HY2FDaGDxgwpAPVzHU1kdWabH7FauP4i1oEeer2WCA==}
     engines: {node: '>=0.10.0'}
 
-  reflex-quant@1.2.0:
-    resolution: {integrity: sha512-k6rM5PvpVubvLQW+8Kq9lxxMbvLRKf+NmrrZeCMrypnyvTmoqhFmUl+em5xJaSlPNejYKAEmwJ0Sd6d7e0AHCg==}
+  reflex-quant@1.4.0:
+    resolution: {integrity: sha512-10mpoXmqnDnueNZ0Jot/HzWcQvW6mzIm66o1XVTX03M7nzxm7fGqeTfsRWy43sAXB7MrPAli025xJdozazRV3g==}
     engines: {node: '>=18'}
 
-  rescript-signals@3.2.0:
-    resolution: {integrity: sha512-sDYoqE+w3ZDcwA2SWKapYKrFNk32wtftSkJYoD+vsmH77/i+XjtmG64zNyXWzc9gip0QPoCP8Hx9f/7MH+G6ZQ==}
+  rescript-signals@3.3.0:
+    resolution: {integrity: sha512-ZrFokFqjI/fAl3DEQJlY2eDYQ33fHNfnb9BVt+kQRorRgTqJ7fYsfQOBMQGKhWYVBynVQZIUh2szEq1Zscmzog==}
 
   rolldown@1.2.18:
     resolution: {integrity: sha512-C1uuT3UR60SShuCaPQFAAZyefJCWZlAKB02BV3BuPE2Rs4fevRQltEKoFO2tV5W9/eJhU5RieV6vJj3euulfNQ==}
@@ -1120,18 +1066,18 @@ packages:
     peerDependencies:
       seroval: ^1.0
 
-  seroval-plugins@1.7.0:
-    resolution: {integrity: sha512-WM4rArfPtLZriTuxC5DBvNulEwAaRcjNe/dkMOEesOcuvXf5nEwKf5Bw3AT92WHohqcc45+57GdtsCuBTI0mjw==}
+  seroval-plugins@1.8.1:
+    resolution: {integrity: sha512-4sKSORDRE0pGQdOzaJidLHCHfAR1vQy4LgUe88Q3osb5pF/vbrrTnkSh6cJtjsoAFB6du+OeGzuiFiAz0hgGjg==}
     engines: {node: '>=20'}
     peerDependencies:
-      seroval: ^1.0
+      seroval: ^1.8.0
 
   seroval@1.6.12:
     resolution: {integrity: sha512-CqbIVfk/7GL3ITwZI55lcPbpQbjHZ2DD5cUj4iH7E9YsCfHNJV1mx7yNp86Z84w5IpmkZZS/2s5vPOWmVWSdQg==}
     engines: {node: '>=10'}
 
-  seroval@1.7.0:
-    resolution: {integrity: sha512-FU+LUkmDzWNsJ6oubZFN3dGPKny53DRhPJG6nftEaXDL8MIn19+kEE1Gvc+63Go+qPOwVUlKIdKhsu2HN6tksw==}
+  seroval@1.8.6:
+    resolution: {integrity: sha512-3Eo3cKHwpFN79pdFGzs3mCTJqfxfFRsqEQfv0iSywXP1++re8LCJqMdlmg5NYLQudyRhQwnPCx8guSRCQUci7g==}
     engines: {node: '>=20'}
 
   signal-polyfill@0.2.3:
@@ -1140,25 +1086,22 @@ packages:
   signia@0.1.5:
     resolution: {integrity: sha512-ViJpywl7H1W6zRfqbu+86xpSCcuq6tpOen7I+gR8axaiyZP8txRNAoeCsL20UkuqzG/Ybtk0u4C2lawkiwPlnw==}
 
-  solid-js@1.9.19:
-    resolution: {integrity: sha512-NIrV/6o1FtmrA9iuAAYvnQJZaHrGcaH3LKSVj4kCiZfwqjCtJNDgIgR9XcqYl6KR/Lb3oRx1HrlyswPWR8SRvw==}
+  solid-js@1.9.20:
+    resolution: {integrity: sha512-7zEbPxRU5/hHX8O/rYtQ34p/wq44w09gv0u4+myOW5Ode8unKhoG5FbcGlqRXKqqDuDW9yOJ1OXoHgUUl/1f3Q==}
 
-  solid-js@2.0.0-rc.20:
-    resolution: {integrity: sha512-FxaEI7LHupehFoR9j2CfJAGCoRgiKgeNlzii4szUS6lnD8RkpdtvX1k6WFG71vl5bskXRRsmEQVAXsbIemQOuw==}
+  solid-js@2.0.5:
+    resolution: {integrity: sha512-NCckQA6aM+SJQqRJr8Cnb6l7xqKrwW1srq6Ebz09LH7cOFlj8lUxY9UmrnMjjzlPW2Ylq+hyyp+0f2hHyfN8lA==}
     engines: {node: '>=22.12.0'}
 
   source-map-js@1.2.2:
     resolution: {integrity: sha512-KGj/8Y43x35aZVDtt+J4mK1hoLGHULMYfSkODJNQjNDC3oW1PqPoxMwo0pLUsWM/UEGzON/NxeHywEfNXNP3Vw==}
     engines: {node: '>=0.10.0'}
 
-  spred@0.34.0:
-    resolution: {integrity: sha512-xjqt8OHd3IRfXvC4Z8eoMzsKG4eELYIy7315lJq2YWBoYVrqPjmMEN8ZWgvxw1JU3mBWpRcxGPf7lNEnCgePrg==}
-
   std-env@4.3.0:
     resolution: {integrity: sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag==}
 
-  svelte@5.57.3:
-    resolution: {integrity: sha512-5mAftM3SoDV9X0zdF386F9p2pv8iKOwi/KfBS1XnBAkVCKFzVOLHUoa8iGWAt4buoicLmyWVRpuuD5wplXOQsg==}
+  svelte@5.60.2:
+    resolution: {integrity: sha512-AlsscDbX17QNh1MV4ZO/7a8XpjDrWTDX8Wv3QjHzFATvC7NL+z/PRvu0poBAkVZe8dvpvieGBqcJio7aopkh0A==}
     engines: {node: '>=18'}
 
   tinybench@6.2.2:
@@ -1288,9 +1231,6 @@ packages:
       jsdom:
         optional: true
 
-  whatsup@2.6.0:
-    resolution: {integrity: sha512-o6B0r5pO5eEH9jbITZbw5xsflgs8fYCT3ReHXy5i7y2J/hL5+ByuzuPihe+FJj9QG+jSZZzxg0+MEotBsL5XwA==}
-
   why-is-node-running@3.2.1:
     resolution: {integrity: sha512-Tb2FUhB4vUsGQlfSquQLYkApkuPAFQXGFzxWKHHumVz2dK+X1RUm/HnID4+TfIGYJ1kTcwOaCk/buYCEJr6YjQ==}
     engines: {node: '>=20.11'}
@@ -1303,12 +1243,10 @@ snapshots:
 
   '@amadeus-it-group/tansu@2.0.0': {}
 
-  '@angular/core@22.2.6(rxjs@7.8.2)':
+  '@angular/core@22.3.2(rxjs@7.8.2)':
     dependencies:
       rxjs: 7.8.2
       tslib: 2.9.1
-
-  '@artalar/act@3.2.1': {}
 
   '@esbuild/aix-ppc64@0.28.2':
     optional: true
@@ -1388,15 +1326,6 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@frp-ts/core@1.0.0-beta.6(tslib@2.9.1)':
-    dependencies:
-      '@frp-ts/utils': 1.0.0-beta.6(tslib@2.9.1)
-      tslib: 2.9.1
-
-  '@frp-ts/utils@1.0.0-beta.6(tslib@2.9.1)':
-    dependencies:
-      tslib: 2.9.1
-
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
@@ -1420,9 +1349,9 @@ snapshots:
 
   '@oxc-project/types@0.156.0': {}
 
-  '@pravosleva/reactive-engine@3.0.0(@angular/core@22.2.6(rxjs@7.8.2))(react@19.2.5)':
+  '@pravosleva/reactive-engine@3.1.0(@angular/core@22.3.2(rxjs@7.8.2))(react@19.2.5)':
     optionalDependencies:
-      '@angular/core': 22.2.6(rxjs@7.8.2)
+      '@angular/core': 22.3.2(rxjs@7.8.2)
       react: 19.2.5
 
   '@preact/signals-core@1.14.5': {}
@@ -1437,7 +1366,7 @@ snapshots:
 
   '@rescript/runtime@12.3.1': {}
 
-  '@riim/event@0.2.1': {}
+  '@riim/event@0.3.0': {}
 
   '@rolldown/binding-android-arm-eabi@1.2.18':
     optional: true
@@ -1488,7 +1417,7 @@ snapshots:
 
   '@solidjs/signals@0.13.13': {}
 
-  '@solidjs/signals@2.0.0-rc.20': {}
+  '@solidjs/signals@2.0.5': {}
 
   '@standard-schema/spec@1.1.0': {}
 
@@ -1586,42 +1515,19 @@ snapshots:
     dependencies:
       '@volynets/reflex-runtime': 1.2.2
 
-  '@vue/reactivity@3.5.45':
+  '@vue/reactivity@3.5.47':
     dependencies:
-      '@vue/shared': 3.5.45
+      '@vue/shared': 3.5.47
 
-  '@vue/reactivity@3.6.0-rc.14':
+  '@vue/reactivity@3.6.0-rc.18':
     dependencies:
-      '@vue/shared': 3.6.0-rc.14
+      '@vue/shared': 3.6.0-rc.18
 
-  '@vue/shared@3.5.45': {}
+  '@vue/shared@3.5.47': {}
 
-  '@vue/shared@3.6.0-rc.14': {}
+  '@vue/shared@3.6.0-rc.18': {}
 
-  '@webreflection/signal@2.1.2': {}
-
-  '@whatsup/core@2.6.0': {}
-
-  '@whatsup/cssx@2.6.0':
-    dependencies:
-      '@whatsup/jsx': 2.6.0
-
-  '@whatsup/equals@2.6.0':
-    dependencies:
-      '@whatsup/core': 2.6.0
-
-  '@whatsup/jsx@2.6.0':
-    dependencies:
-      '@whatsup/core': 2.6.0
-      csstype: 3.2.3
-
-  '@whatsup/route@2.6.0':
-    dependencies:
-      '@whatsup/core': 2.6.0
-      '@whatsup/equals': 2.6.0
-      '@whatsup/jsx': 2.6.0
-
-  '@zakkster/lite-signal@1.5.2': {}
+  '@zakkster/lite-signal@1.6.0': {}
 
   acorn@8.19.0: {}
 
@@ -1635,30 +1541,15 @@ snapshots:
 
   axobject-query@4.1.0: {}
 
-  cellx@2.4.0(@artalar/act@3.2.1)(@frp-ts/core@1.0.0-beta.6(tslib@2.9.1))(@preact/signals-core@1.14.5)(@reatom/core@1001.3.0)(@webreflection/signal@2.1.2)(alien-signals@3.2.1)(effector@23.4.4)(mobx@7.1.7)(mol_wire_lib@1.0.1846)(nanostores@1.1.0)(s-js@0.4.9)(solid-js@1.9.19)(spred@0.34.0)(usignal@0.10.0)(whatsup@2.6.0):
+  cellx@3.0.1:
     dependencies:
-      '@artalar/act': 3.2.1
-      '@frp-ts/core': 1.0.0-beta.6(tslib@2.9.1)
-      '@preact/signals-core': 1.14.5
-      '@reatom/core': 1001.3.0
-      '@riim/event': 0.2.1
-      '@webreflection/signal': 2.1.2
-      alien-signals: 3.2.1
-      effector: 23.4.4
-      mobx: 7.1.7
-      mol_wire_lib: 1.0.1846
-      nanostores: 1.1.0
-      s-js: 0.4.9
-      solid-js: 1.9.19
-      spred: 0.34.0
-      usignal: 0.10.0
-      whatsup: 2.6.0
+      '@riim/event': 0.3.0
 
   chai@6.3.0: {}
 
   clsx@2.1.1: {}
 
-  compostate@1.0.1(react@19.2.5):
+  compostate@1.0.2(react@19.2.5):
     optionalDependencies:
       react: 19.2.5
 
@@ -1668,9 +1559,7 @@ snapshots:
 
   detect-libc@2.1.2: {}
 
-  devalue@5.9.4: {}
-
-  effector@23.4.4: {}
+  devalue@6.0.4: {}
 
   es-module-lexer@2.3.2: {}
 
@@ -1705,7 +1594,7 @@ snapshots:
 
   esm-env@1.2.2: {}
 
-  esrap@2.4.0:
+  esrap@2.4.2:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
 
@@ -1790,13 +1679,11 @@ snapshots:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  mobx@7.1.7: {}
+  mobx@7.1.8: {}
 
-  mol_wire_lib@1.0.1846: {}
+  mol_wire_lib@1.0.1863: {}
 
   nanoid@3.3.20: {}
-
-  nanostores@1.1.0: {}
 
   obug@3.0.0: {}
 
@@ -1819,9 +1706,9 @@ snapshots:
   react@19.2.5:
     optional: true
 
-  reflex-quant@1.2.0: {}
+  reflex-quant@1.4.0: {}
 
-  rescript-signals@3.2.0:
+  rescript-signals@3.3.0:
     dependencies:
       '@rescript/runtime': 12.3.1
 
@@ -1856,38 +1743,35 @@ snapshots:
     dependencies:
       seroval: 1.6.12
 
-  seroval-plugins@1.7.0(seroval@1.7.0):
+  seroval-plugins@1.8.1(seroval@1.8.6):
     dependencies:
-      seroval: 1.7.0
+      seroval: 1.8.6
 
   seroval@1.6.12: {}
 
-  seroval@1.7.0: {}
+  seroval@1.8.6: {}
 
   signal-polyfill@0.2.3: {}
 
   signia@0.1.5: {}
 
-  solid-js@1.9.19:
+  solid-js@1.9.20:
     dependencies:
       csstype: 3.2.3
       seroval: 1.6.12
       seroval-plugins: 1.6.12(seroval@1.6.12)
 
-  solid-js@2.0.0-rc.20:
+  solid-js@2.0.5:
     dependencies:
-      '@solidjs/signals': 2.0.0-rc.20
-      csstype: 3.2.3
-      seroval: 1.7.0
-      seroval-plugins: 1.7.0(seroval@1.7.0)
+      '@solidjs/signals': 2.0.5
+      seroval: 1.8.6
+      seroval-plugins: 1.8.1(seroval@1.8.6)
 
   source-map-js@1.2.2: {}
 
-  spred@0.34.0: {}
-
   std-env@4.3.0: {}
 
-  svelte@5.57.3:
+  svelte@5.60.2:
     dependencies:
       '@jridgewell/remapping': 2.3.5
       '@jridgewell/sourcemap-codec': 1.6.0
@@ -1897,9 +1781,9 @@ snapshots:
       aria-query: 5.3.1
       axobject-query: 4.1.0
       clsx: 2.1.1
-      devalue: 5.9.4
+      devalue: 6.0.4
       esm-env: 1.2.2
-      esrap: 2.4.0
+      esrap: 2.4.2
       is-reference: 3.0.3
       locate-character: 3.0.0
       magic-string: 0.30.21
@@ -1987,14 +1871,6 @@ snapshots:
       '@types/node': 26.6.6
     transitivePeerDependencies:
       - msw
-
-  whatsup@2.6.0:
-    dependencies:
-      '@whatsup/core': 2.6.0
-      '@whatsup/cssx': 2.6.0
-      '@whatsup/equals': 2.6.0
-      '@whatsup/jsx': 2.6.0
-      '@whatsup/route': 2.6.0
 
   why-is-node-running@3.2.1: {}
 

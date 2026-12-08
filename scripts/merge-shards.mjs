@@ -245,6 +245,15 @@ export function mergeShardData(shards) {
       failed || !measured.length
         ? undefined
         : noiseComponents(measured.map((entry) => entry.row));
+    // Each censored machine keeps its own ceiling: a censored row is scored as a
+    // lower bound inside the machine round that censored it.
+    const censoredMachines = entries
+      .filter((entry) => entry.row.capped)
+      .map((entry) => ({
+        machineRound: entry.id,
+        ceilingMs: entry.row.ceilingMs,
+        censorPhase: entry.row.censorPhase ?? "cold",
+      }));
     if (entries.length === 1 || failed || !measured.length) {
       const chosen = failed ?? censored ?? entries[0];
       const ceilingMs = chosen.row.ceilingMs ?? chosen.row.estimateMs;
@@ -256,7 +265,8 @@ export function mergeShardData(shards) {
                 chosen.line,
                 ceilingMs,
                 chosen.id,
-                chosen.row.censorPhase ?? "cold"
+                chosen.row.censorPhase ?? "cold",
+                censoredMachines
               )
             : appendMetrics(chosen.line, [
                 ...noiseTokens(noise),
@@ -282,6 +292,7 @@ export function mergeShardData(shards) {
               statistics: undefined,
               interval: undefined,
               censorMachineRound: chosen.id,
+              censoredMachines,
             }
           : {}),
         ...(noise ? { noise } : {}),
@@ -318,9 +329,11 @@ export function mergeShardData(shards) {
             ? [
                 "partial=true",
                 `machines_total=${entries.length}`,
-                `censor_machines=${entries
-                  .filter((entry) => entry.row.capped)
-                  .map((entry) => entry.id)
+                `censor_machines=${censoredMachines
+                  .map((machine) => machine.machineRound)
+                  .join(";")}`,
+                `censor_ceilings=${censoredMachines
+                  .map((machine) => machine.ceilingMs.toFixed(6))
                   .join(";")}`,
               ]
             : []),
@@ -360,13 +373,7 @@ export function mergeShardData(shards) {
       measuredMachines: measured.length,
       totalMachines: entries.length,
       machineIds: measured.map((entry) => entry.id),
-      censoredMachines: entries
-        .filter((entry) => entry.row.capped)
-        .map((entry) => ({
-          machineRound: entry.id,
-          ceilingMs: entry.row.ceilingMs,
-          censorPhase: entry.row.censorPhase ?? "cold",
-        })),
+      censoredMachines,
       estimateMs,
       interval: {
         kind: "machine-median-range",
@@ -456,13 +463,19 @@ function pairedTokens(paired) {
   ];
 }
 
-function censoredLine(line, ceilingMs, machineRound, phase) {
+function censoredLine(line, ceilingMs, machineRound, phase, machines = []) {
   const parts = line.split(" , ");
   parts[2] = `>${ceilingMs.toFixed(6)}`;
   for (const i of [3, 4, 5]) parts[i] = "";
+  // With several machine rounds, every round's own ceiling (aligned with
+  // censor_machines); `ceiling=` stays the first one for older readers.
+  const perMachine =
+    machines.length > 1
+      ? ` censor_machines=${machines.map((m) => m.machineRound).join(";")} censor_ceilings=${machines.map((m) => m.ceilingMs.toFixed(6)).join(";")}`
+      : "";
   return [
     ...parts.slice(0, 8),
-    `CENSORED samples=0 ceiling=${ceilingMs.toFixed(6)}ms censor_phase=${phase} censor_machine=${machineRound}`,
+    `CENSORED samples=0 ceiling=${ceilingMs.toFixed(6)}ms censor_phase=${phase} censor_machine=${machineRound}${perMachine}`,
   ].join(" , ");
 }
 

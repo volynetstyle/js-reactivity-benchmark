@@ -13,21 +13,27 @@ Local benchmark harness for comparing JavaScript reactivity libraries as behavio
 
 The project bundles the runner with `esbuild`, runs benchmarks under `node --expose-gc`, saves the raw log, and generates an HTML results page. Each framework/scenario pair runs in a fresh child process. The report ranks by a family-balanced relative geometric mean and shows per-test medians and censored status.
 
-The current workload contract is **semantics v4**: v3's validated values,
-effect delivery and native lifecycle workloads, plus production library builds,
-exact dependency versions, interleaved run order and chronological sampling.
+The current workload contract is **semantics v5** (see [v5 changes](SEMANTICS.md#v5-changes)):
+v4's validated values, effect delivery, native lifecycle workloads, production
+library builds, exact dependency versions, interleaved run order and
+chronological sampling, plus a `pure pull` row that really pulls dirty values,
+a propagating molBench, checked cellx effect delivery, an event-loop turn
+between fixtures, Angular's production mode, lower-bound scoring of censored
+rows and a coverage requirement for score groups. v5 scores and ranks are not
+numerically comparable with v4; v4 runs stay archived unchanged as their own
+series ([`bench-results/history/SERIES.md`](bench-results/history/SERIES.md)).
 The measurement protocol is now **v3**: family-specific GC, censoring in the
 measured workload phase, paired comparisons and family-balanced core scoring. Compare runs with the same
 workload semantics, measurement version and profile; earlier logs need a fresh run. See
 [the research and decisions](docs/benchmark-methodology.md).
 
-Measurement is centralized in [`src/util/benchmark.ts`](src/util/benchmark.ts). Each framework/scenario pair runs in a fresh worker process that loads only the selected library, bundled with `NODE_ENV=production`. Creation uses `cold` GC before every invocation. Other workloads use `steady`: one GC after the first fixture setup, then natural GC during warmup and sampling. Cases can select `throughput` to disable forced GC entirely. Preparation, validation, cleanup, and reporting stay outside timing. No automatic batching or sample trimming is used. Creation fixtures stay fresh; explicitly warm static graphs restore an exact checkpoint between samples.
+Measurement is centralized in [`src/util/benchmark.ts`](src/util/benchmark.ts). Each framework/scenario pair runs in a fresh worker process that loads only the selected library, bundled with `NODE_ENV=production`. Creation uses `cold` GC before every invocation. Other workloads use `steady`: one GC after the first fixture setup, then natural GC during warmup and sampling. Cases can select `throughput` to disable forced GC entirely. Preparation, validation, cleanup, and reporting stay outside timing; one event-loop turn (`setImmediate`) runs after each teardown and before the next setup, so libraries that release nodes from a microtask or finalizer do not keep earlier fixtures alive. No automatic batching or sample trimming is used. Creation fixtures stay fresh; explicitly warm static graphs restore an exact checkpoint between samples.
 
-Every case starts with a cold pilot, excluded from the score. Completed invocations are validated. For `cold` workloads (creation by default), the pilot determines censoring. For `steady` and `throughput`, the cold pilot and warmup are protected only by the catastrophic row watchdog; the first invocation after warmup determines censoring and, if measured, is the first chronological sample. The adaptive ceiling is `max(1500 ms, 3x a completed reference invocation in the same phase for that scenario)`. Available anchor implementations (`alien-signals`, `reflex-quant`, `reflex`) calibrate the first round first; the remaining order follows a seeded permutation, its reverse, then a half rotation. A parent watchdog can interrupt the censor probe, excluding import, setup, IPC and forced GC time. Without a reference, a completed slow probe is deferred until all available probes are known. Censored rows show `>threshold ms CENSORED samples=0`, have no exact median, and identify `censor_phase=cold|steady`. The threshold bounds that invocation, not an unknown median. Override it with `BENCH_MIN_CEILING_MS` and `BENCH_MAX_SLOWDOWN`. In-process diagnostics cannot interrupt synchronous JavaScript and use completed-probe deferral only.
+Every case starts with a cold pilot, excluded from the score. Completed invocations are validated. For `cold` workloads (creation by default), the pilot is the censor probe; for `steady` and `throughput`, the probe is the first invocation after warmup and, if measured, the first chronological sample. Exceeding the time budget is never a semantic failure: pilot, warm-ups and probe are all held to the same ceiling, and exceeding it in any of them censors the row (a wrong result is still `incorrect`, an exception `error`, whatever the call cost). The adaptive ceiling is `max(1500 ms, 3x a completed reference invocation in the same phase for that scenario)`. Available anchor implementations (`alien-signals`, `reflex-quant`, `reflex`) calibrate the first round first; the remaining order follows a seeded permutation, its reverse, then a half rotation. A parent soft timer can interrupt any pilot, warm-up or probe call, excluding import, setup, IPC and forced GC time. Without a reference, a row with a completed call above the floor is deferred until all available probes are known. A probe calibrates the scenario only if the row's own pilot and warm-ups fit the ceiling that probe would set, so stopping a row early never changes the ceiling. A watchdog kill happens at a ceiling formed from the probes seen so far, which can only be looser than the final one; the recorded ceiling of every censored row is the scenario's final ceiling, decided after every participant's probe in that machine round. Censored rows show `>threshold ms CENSORED samples=0`, have no exact median, and identify `censor_phase=pilot|warmup|probe` (`sample` only from the emergency watchdog; v4 logs used `cold|steady`). `BENCH_ROW_TIMEOUT_MS` (180 s) stays the emergency fuse: a stop inside a timed call past the scenario ceiling is censoring, a stop outside one (setup, teardown) is a `timeout` failure. The threshold bounds that invocation, not an unknown median. Override it with `BENCH_MIN_CEILING_MS` and `BENCH_MAX_SLOWDOWN`. In-process diagnostics cannot interrupt synchronous JavaScript and judge completed calls only.
 
-The report separates **Core Leaderboard**, **Stress / Scalability Suite** (the 13 `large_graph` scenarios), and **Lifecycle Capability Scenarios**. This classification uses declared workload groups, never observed speed or failures. Core correctness failures prevent ranking; performance censoring does not disqualify a library. Every core score uses the same intersection of fully measured scenarios across all eligible participants. A missing, censored or partial core scenario is excluded for everyone, with the excluded names and counts shown. Stress and lifecycle failures remain visible alongside completed, partial, censored and unsupported coverage.
+The report separates **Core Leaderboard**, **Stress / Scalability Suite** (the 13 `large_graph` scenarios), and **Lifecycle Capability Scenarios**. This classification uses declared workload groups, never observed speed or failures. Core correctness failures prevent ranking; performance censoring does not disqualify a library and never removes a scenario from the other participants' scores. A censored machine round contributes its ceiling as a lower bound of that row's time: the framework's score becomes a lower bound (`≥`), it gets no exact rank among fully measured frameworks, and the page shows the best place that bound allows (`≥k`). A core scenario is excluded for everyone only when evidence is missing (an engine with no value in some machine round, or no exact measurement at all), with the excluded names and counts shown. Stress and lifecycle failures remain visible alongside completed, partial, censored and unsupported coverage.
 
-When some machines measure a row and others censor it, the merge retains the successful measurements as **partial**, for example `2/3 machines measured`. Its median and range describe only the measured machines; it has no complete core score contribution. All original machine records and their censor thresholds remain in the samples JSON. A failure on any machine still makes that scenario failed. Protocol v2 files can be re-rendered with the new score separation, but require a fresh run to apply post-warmup censoring.
+When some machines measure a row and others censor it, the merge retains the successful measurements as **partial**, for example `2/3 machines measured`. Its median and range describe only the measured machines; in the score, measured machines are exact and censored machines contribute their own ceiling as a lower bound. All original machine records and their censor thresholds remain in the samples JSON. A failure on any machine still makes that scenario failed. Protocol v2 files can be re-rendered with the new score separation, but require a fresh run to apply post-warmup censoring.
 
 ## Quick Start
 
@@ -138,8 +144,8 @@ shard outputs (`<name>.log` + `<name>.samples.json` pairs) with
 ### Failures are results
 
 A row that produces a wrong value, throws, crashes, runs out of memory,
-overflows the stack, or exceeds `BENCH_ROW_TIMEOUT_MS` is recorded as a
-`FAILED` row with its classified reason, and the run continues. Such a
+overflows the stack, or hits `BENCH_ROW_TIMEOUT_MS` outside a timed call is
+recorded as a `FAILED` row with its classified reason, and the run continues. Such a
 framework is shown, but a failed core scenario prevents core ranking: scoring it only over the
 scenarios it completed would rank it on an easier workload set. Stress and lifecycle
 failures affect their respective coverage, not the core score. The run still
@@ -184,9 +190,9 @@ The current default run includes several benchmark groups. They are classified b
 
 - `creation` - allocation, initial evaluation, and dependency tracking
 - `update` - changed source writes followed by reads of every computed consumer
-- `pull` - dirty reads, aggregation, and chain pulls
+- `pull` - dirty reads, aggregation, and chain pulls (one row, `dynamic/pure pull`, so a diagnostic group until it has three scenarios)
 - `push` - fan-out propagation and effect delivery
-- `dynamic` - branch switching, dependency cleanup, and retracking
+- `publication` - object publication behind an equality or identity cut-off (`mutable-object/*`, `molBench`)
 - `large_graph` - scaling behavior on larger DAGs
 - `baseline` - historical propagation scenarios such as `diamond`, `mux`, and `triangle`, plus the `cellx1000`/`cellx2500` layer workloads of the original suite
 
@@ -196,7 +202,7 @@ The `dynamicBench` set now also includes several more app-like presets such as
 more moderate widths/depths and partial leaf reads to better resemble common UI
 workloads.
 
-The larger graph benchmark parameters are defined in [src/config.ts](src/config.ts).
+The larger graph benchmark parameters are defined in [src/workloads.ts](src/workloads.ts).
 
 The semantics and interpretation rules are documented in [SEMANTICS.md](SEMANTICS.md). Read that file before treating results as comparable across libraries.
 
@@ -225,8 +231,8 @@ The HTML leaderboard uses:
 ```txt
 r(L, test) = median_time(L, test) / best_median_time(test)
 family_score(L, group) = geometric_mean(r(L, shared_tests_in_group))
-score(L) = geometric_mean(family_score(L, groups))
-flat_score(L) = geometric_mean(r(L, shared_tests))
+score(L) = geometric_mean(family_score(L, groups with >= 3 shared tests))
+flat_score(L) = geometric_mean(r(L, the same scored tests))   # secondary, unranked
 ```
 
 With machine rounds, each round is a complete leaderboard measured on its own
@@ -235,10 +241,19 @@ separately, and the page shows the median score with its range across rounds.
 Dividing medians taken from different machines would mix CPU models inside one
 ratio. A `≈` next to a rank means the paired machine-set score ratios cross 1.
 
-Lower is better. Each semantic workload group has equal weight, and scenarios
-within a group have equal weight. The legacy flat score remains visible for continuity.
-Censored and partial rows never enter either core score. Only core correctness
-failures prevent ranking. Overall scores use the same fully measured core
+Lower is better. Each semantic workload group with at least three independent
+scored scenarios has equal weight, and scenarios within a group have equal
+weight. A smaller group is a coverage gap, not a 1/G share of every score: its
+rows are published per test as diagnostics until the group has three scenarios.
+Diagnostic rows do not contribute to the numeric score; performance censoring on
+a diagnostic row does not affect ranking eligibility; a semantic failure still
+may.
+The flat geometric mean over the same scored rows is shown next to the score as
+a secondary metric, without a rank of its own, to expose how much the result
+depends on the grouping. The best time of a scenario comes from exact
+measurements only; a censored row enters at its ceiling as a lower bound, which
+makes that framework's score a lower bound (`≥`) without an exact rank. Only
+core correctness failures prevent ranking. Overall scores use the same core
 scenario intersection for every eligible framework.
 Lifecycle is compared within its supported group; unsupported ownership is
 absent, never a fabricated zero. Per-test comparisons use the range of paired
@@ -251,13 +266,13 @@ SD of log ratios to a fixed fully measured reference per scenario.
 
 ## Dependency versions
 
-Dependencies are pinned exactly. The restored adapters were checked against npm
-dist-tags on 2026-10-23. Kairo uses `0.8.0-alpha.2` (`alpha`) because the
+Dependencies are pinned exactly. Every library was updated against npm
+dist-tags on 2026-12-08. Kairo uses `0.8.0-alpha.2` (`alpha`) because the
 `latest` 0.6 RC fails dynamic graph correctness; its row is explicitly labeled. Second generations are measured next to the stable lines through
-npm aliases: `solid-js-2`, `solid-signals-2` (2.0.0-rc.20) and
-`vue-reactivity-3.6` (3.6.0-rc.14). The stable `@solidjs/signals` row stays on
-0.13.13, because that package's `latest` tag points at a stale 2.0 release
-candidate. Update a library deliberately, run the
+npm aliases: `solid-js-2`, `solid-signals-2` (2.0.5) and
+`vue-reactivity-3.6` (3.6.0-rc.18). The first-generation rows stay on their
+own lines: `solid-js` 1.9.20 (`v1-latest`) and `@solidjs/signals` 0.13.13, the
+last 0.x release. Update a library deliberately, run the
 full suite, and publish a fresh run; the page lists the measured versions.
 
 Graph topology uses a vendored copy of the `random@5.4.1` generator
@@ -266,7 +281,9 @@ depend on its exact sequence, and `random@5.5` changed that sequence.
 
 ## Framework Adapters
 
-The default run contains 29 library/version rows. Library links point to the
+The default run contains 30 library/version rows (the entries of
+[`src/frameworkCatalog.json`](src/frameworkCatalog.json); a test keeps this
+count and the adapter tables in step with it). Library links point to the
 upstream projects; credits name their authors or authoring teams, with
 contributors acknowledged collectively. They describe the libraries, not the
 authors of these benchmark adapters.
@@ -274,6 +291,7 @@ authors of these benchmark adapters.
 | Library / measured line                                                                | Author / team                                                                          | Adapter                                                 |
 | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------- |
 | [Reflex](https://github.com/volynetstyle/Reflex)                                       | [Andrii Volynets](https://github.com/volynetstyle) and contributors                    | [reflex.ts](src/frameworks/reflex.ts)                   |
+| [Reflex Quant](https://github.com/volynetstyle/reflex-quant)                           | [Andrii Volynets](https://github.com/volynetstyle) and contributors                    | [reflexQuant.ts](src/frameworks/reflexQuant.ts)         |
 | [Alien Signals](https://github.com/stackblitz/alien-signals)                           | [Johnson Chu](https://github.com/johnsoncodehk) and contributors                       | [alienSignals.ts](src/frameworks/alienSignals.ts)       |
 | [Reactive Engine](https://github.com/garage-13/reactive-engine)                        | [Den Pol](https://pravosleva.pro) and contributors                                     | [reactiveEngine.ts](src/frameworks/reactiveEngine.ts)   |
 | [Lite Signal](https://gitlab.com/zakkster/lite-signal)                                 | [Zahary Shinikchiev](https://github.com/PeshoVurtoleta) (`zakkster`) and contributors  | [liteSignal.ts](src/frameworks/liteSignal.ts)           |
@@ -288,8 +306,8 @@ authors of these benchmark adapters.
 | [SolidJS 1.9](https://github.com/solidjs/solid)                                        | [Ryan Carniato](https://github.com/ryansolid) and contributors                         | [solid.ts](src/frameworks/solid.ts)                     |
 | [uSignal](https://github.com/WebReflection/usignal)                                    | [Andrea Giammarchi](https://github.com/WebReflection) and contributors                 | [uSignal.ts](src/frameworks/uSignal.ts)                 |
 | [Vue Reactivity 3.5](https://github.com/vuejs/core/tree/main/packages/reactivity)      | [Evan You](https://github.com/yyx990803) and Vue contributors                          | [vueReactivity.ts](src/frameworks/vueReactivity.ts)     |
-| [@solidjs/signals 2.0 RC](https://github.com/solidjs/solid/tree/main/packages/signals) | [Ryan Carniato](https://github.com/ryansolid) and contributors                         | [solidSignals2.ts](src/frameworks/solidSignals2.ts)     |
-| [SolidJS 2.0 RC](https://github.com/solidjs/solid)                                     | [Ryan Carniato](https://github.com/ryansolid) and contributors                         | [solidJs2.ts](src/frameworks/solidJs2.ts)               |
+| [@solidjs/signals 2.0](https://github.com/solidjs/solid/tree/main/packages/signals)    | [Ryan Carniato](https://github.com/ryansolid) and contributors                         | [solidSignals2.ts](src/frameworks/solidSignals2.ts)     |
+| [SolidJS 2.0](https://github.com/solidjs/solid)                                        | [Ryan Carniato](https://github.com/ryansolid) and contributors                         | [solidJs2.ts](src/frameworks/solidJs2.ts)               |
 | [Vue Reactivity 3.6 RC](https://github.com/vuejs/core/tree/main/packages/reactivity)   | [Evan You](https://github.com/yyx990803) and Vue contributors                          | [vueReactivity36.ts](src/frameworks/vueReactivity36.ts) |
 | [Dalien Signals](https://github.com/justjake/dalien-signals)                           | [Jake Teton-Landis](https://github.com/justjake); based on Johnson Chu's Alien Signals | [dalien.ts](src/frameworks/dalien.ts)                   |
 | [Anod](https://github.com/visj/anod)                                                   | [Vilhelm Sjölund](https://github.com/visj) and contributors                            | [anod.ts](src/frameworks/anod.ts)                       |

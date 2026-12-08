@@ -14,9 +14,9 @@ import { ReactiveFramework } from "./reactiveFramework";
  * in the preceding layer. Some nodes are dynamic, and read vary
  * the number of sources the read for the sum.
  *
- * Tests may optionally provide result values to verify the sum
- * of all read effect elements in all iterations, and the total
- * number of non-signal updated.
+ * Tests may optionally provide result values to verify: the sum of the
+ * final sink pass (the value the runner returns, not a sum over iterations),
+ * and the total number of computed re-evaluations in the timed region.
  */
 export interface TestConfig {
   /** friendly name for the test, should be unique */

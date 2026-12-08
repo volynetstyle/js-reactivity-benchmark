@@ -106,7 +106,7 @@ test("samples keep chronological order and every observation", async () => {
     samplesMs: [7, 1, 30],
   });
   expect(record.estimateMs).toBe(7);
-  expect(read().semantics).toBe("v4");
+  expect(read().semantics).toBe("v5");
 });
 
 test("quick profile samples until both the count and the time budget are met", async () => {
@@ -170,79 +170,175 @@ test("the slow-row cap does not depend on registration or run order", async () =
   expect(rows.fast.metrics).toContain("samples=3");
 });
 
-test("steady censoring uses validated post-warmup time even when the cold call is slow", async () => {
-  const { registerBenchmark, runBenchmarks } =
-    await import("../../src/util/benchmark");
-  const read = samplesFile();
-  for (const framework of ["cold-slow", "steady-slow", "fast"]) {
+/**
+ * Registers frameworks of one scenario whose n-th invocation (1-based) has
+ * the given duration and result: invocation 1 is the pilot, 2-3 the default
+ * warm-ups, 4 the steady probe.
+ */
+async function registerPhased(
+  name: string,
+  frameworks: Record<
+    string,
+    (invocation: number) => { ms: number; value?: number; throws?: boolean }
+  >,
+  gc: "steady" | "cold" = "steady"
+) {
+  const { registerBenchmark } = await import("../../src/util/benchmark");
+  for (const [framework, plan] of Object.entries(frameworks)) {
     let invocation = 0;
     registerBenchmark({
       framework,
-      name: "phase probe",
-      gc: "steady",
+      name,
+      gc,
       setup: () => null,
       benchmark: () => {
-        const cold = invocation++ === 0;
-        clock += cold
-          ? framework === "cold-slow"
-            ? 10_000
-            : 1
-          : framework === "steady-slow"
-            ? 5000
-            : 2;
-        return 1;
+        const step = plan(++invocation);
+        clock += step.ms;
+        if (step.throws) throw new Error(`${framework} threw`);
+        return step.value ?? 1;
       },
-      validate: (value) => expect(value).toBe(1),
+      validate: (value) => {
+        if (value !== 1) throw new Error(`wrong result ${value}`);
+      },
     });
   }
+}
+
+test("v5: exceeding the budget in any pre-decision phase censors at the final ceiling", async () => {
+  const read = samplesFile();
+  await registerPhased("phase budget", {
+    fast: () => ({ ms: 2 }),
+    "pilot-slow": (n) => ({ ms: n === 1 ? 10_000 : 2 }),
+    "warmup-slow": (n) => ({ ms: n === 2 ? 5000 : 2 }),
+    "probe-slow": (n) => ({ ms: n >= 4 ? 5000 : 2 }),
+    // Slow everywhere, its own probe included: still calibration material,
+    // but never faster than "fast", so the ceiling stays 3 x 2 -> 1500 ms.
+    "uniform-slow": () => ({ ms: 5000 }),
+  });
+  const { runBenchmarks } = await import("../../src/util/benchmark");
   await runBenchmarks();
-  const records = read().rows;
-  const cold = records.find((row: any) => row.framework === "cold-slow");
-  expect(cold).toMatchObject({ capped: false, estimateMs: 2 });
-  expect(cold.rounds[0]).toMatchObject({
+  const rows = Object.fromEntries(
+    read().rows.map((row: any) => [row.framework, row])
+  );
+  expect(rows.fast).toMatchObject({ capped: false, estimateMs: 2 });
+  for (const [framework, phase] of [
+    ["pilot-slow", "pilot"],
+    ["warmup-slow", "warmup"],
+    ["probe-slow", "probe"],
+    ["uniform-slow", "pilot"],
+  ])
+    expect(rows[framework], framework).toMatchObject({
+      capped: true,
+      censored: true,
+      censorPhase: phase,
+      ceilingMs: 1500,
+      validation: "passed",
+    });
+  // The completed pre-decision calls are kept; nothing was sampled.
+  expect(rows["pilot-slow"].rounds[0]).toMatchObject({
     pilotMs: 10_000,
-    censorMs: 2,
     warmupMs: [2, 2],
-    samplesMs: [2, 2, 2],
-  });
-  const steady = records.find((row: any) => row.framework === "steady-slow");
-  expect(steady).toMatchObject({
-    capped: true,
-    censorPhase: "steady",
-    ceilingMs: 1500,
-  });
-  expect(steady.rounds[0]).toMatchObject({
-    pilotMs: 1,
-    censorMs: 5000,
-    warmupMs: [5000, 5000],
+    censorMs: 2,
     samplesMs: [],
   });
-  expect(read().measurementVersion).toBe("v3");
+  expect(rows["warmup-slow"].rounds[0]).toMatchObject({
+    pilotMs: 2,
+    warmupMs: [5000, 2],
+    samplesMs: [],
+  });
+  expect(read().semantics).toBe("v5");
 });
 
-test("creation still censors the cold pilot before warmup", async () => {
-  const { registerBenchmark, runBenchmarks } =
-    await import("../../src/util/benchmark");
+test("v5: a slow pilot does not lower the ceiling with its own fast probe", async () => {
   const read = samplesFile();
-  for (const [framework, duration] of [
-    ["slow", 5000],
-    ["fast", 1],
-  ] as const) {
-    registerBenchmark({
-      framework,
-      name: "creation probe",
-      group: "creation",
-      setup: () => null,
-      benchmark: () => (clock += duration),
-      validate: () => {},
+  // "jit" has the fastest steady probe (1 ms) but a 10 s cold call: by the
+  // calibration rule its probe does not set the scenario ceiling, so the
+  // ceiling is the same whether or not supervision stopped it first.
+  await registerPhased("calibration", {
+    jit: (n) => ({ ms: n === 1 ? 10_000 : 1 }),
+    steady: () => ({ ms: 1000 }),
+    slower: () => ({ ms: 2500 }),
+  });
+  const { runBenchmarks } = await import("../../src/util/benchmark");
+  await runBenchmarks();
+  const rows = Object.fromEntries(
+    read().rows.map((row: any) => [row.framework, row])
+  );
+  // Ceiling = max(1500, 3 x 1000) = 3000 ms, from "steady" only.
+  expect(rows.jit).toMatchObject({
+    capped: true,
+    censorPhase: "pilot",
+    ceilingMs: 3000,
+  });
+  expect(rows.slower).toMatchObject({ capped: false, estimateMs: 2500 });
+});
+
+test("v5: a deferred row is rerun under the final ceiling in every phase", async () => {
+  const read = samplesFile();
+  await registerPhased("rerun budget", {
+    anchor: () => ({ ms: 1000 }),
+    // First attempt: 2000 ms everywhere (deferred, within the 3000 ms
+    // ceiling). The rerun's pilot (invocation 5) takes 4000 ms.
+    drifting: (n) => ({ ms: n === 5 ? 4000 : 2000 }),
+  });
+  const { runBenchmarks } = await import("../../src/util/benchmark");
+  await runBenchmarks();
+  const drifting = read().rows.find((row: any) => row.framework === "drifting");
+  expect(drifting).toMatchObject({
+    capped: true,
+    censorPhase: "pilot",
+    ceilingMs: 3000,
+    rounds: [{ pilotMs: 4000, warmupMs: [], samplesMs: [] }],
+  });
+});
+
+test("v5: a wrong value or an exception in pilot or warm-up is a failure, not censoring", async () => {
+  vi.stubEnv("BENCH_ALLOW_FAILURES", "1");
+  const read = samplesFile();
+  await registerPhased("semantic failures", {
+    fast: () => ({ ms: 2 }),
+    // Slow and wrong: the result is validated before the budget is judged.
+    "pilot-wrong": (n) => ({ ms: n === 1 ? 10_000 : 2, value: n === 1 ? 0 : 1 }),
+    "warmup-wrong": (n) => ({ ms: n === 2 ? 5000 : 2, value: n === 2 ? 0 : 1 }),
+    "pilot-throw": (n) => ({ ms: 2, throws: n === 1 }),
+    "warmup-throw": (n) => ({ ms: n === 3 ? 5000 : 2, throws: n === 3 }),
+  });
+  const { runBenchmarks } = await import("../../src/util/benchmark");
+  await runBenchmarks();
+  const rows = Object.fromEntries(
+    read().rows.map((row: any) => [row.framework, row])
+  );
+  for (const framework of ["pilot-wrong", "warmup-wrong"])
+    expect(rows[framework], framework).toMatchObject({
+      status: "failed",
+      failure: { kind: "incorrect" },
     });
-  }
+  for (const framework of ["pilot-throw", "warmup-throw"])
+    expect(rows[framework], framework).toMatchObject({
+      status: "failed",
+      failure: { kind: "error" },
+    });
+  for (const row of Object.values(rows) as any[])
+    expect(row.censored, row.framework).not.toBe(true);
+});
+
+test("creation censors the cold pilot before warm-up", async () => {
+  const read = samplesFile();
+  await registerPhased(
+    "creation probe",
+    {
+      slow: () => ({ ms: 5000 }),
+      fast: () => ({ ms: 1 }),
+    },
+    "cold"
+  );
+  const { runBenchmarks } = await import("../../src/util/benchmark");
   await runBenchmarks();
   expect(
     read().rows.find((row: any) => row.framework === "slow")
   ).toMatchObject({
     capped: true,
-    censorPhase: "cold",
+    censorPhase: "pilot",
     rounds: [{ pilotMs: 5000, censorMs: 5000, warmupMs: [], samplesMs: [] }],
   });
 });
