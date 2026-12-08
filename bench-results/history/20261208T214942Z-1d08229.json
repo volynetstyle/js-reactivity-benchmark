@@ -1,0 +1,14 @@
+{
+  "commit": "1d082291b3e98489f17b0382bcf683c2d6fc9382",
+  "shortCommit": "1d08229",
+  "ref": "main",
+  "runId": "48162507111",
+  "runNumber": "50",
+  "generatedAtUtc": "20261208T214942Z",
+  "logPath": "bench-results/history/20261208T214942Z-1d08229.log",
+  "samplesPath": "bench-results/history/20261208T214942Z-1d08229.samples.json",
+  "profile": "quick",
+  "rounds": "3",
+  "shards": "8",
+  "machineRounds": "3"
+}
