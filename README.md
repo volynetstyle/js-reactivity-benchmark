@@ -266,13 +266,13 @@ SD of log ratios to a fixed fully measured reference per scenario.
 
 ## Dependency versions
 
-Dependencies are pinned exactly. The restored adapters were checked against npm
-dist-tags on 2026-10-23. Kairo uses `0.8.0-alpha.2` (`alpha`) because the
+Dependencies are pinned exactly. Every library was updated against npm
+dist-tags on 2026-12-08. Kairo uses `0.8.0-alpha.2` (`alpha`) because the
 `latest` 0.6 RC fails dynamic graph correctness; its row is explicitly labeled. Second generations are measured next to the stable lines through
-npm aliases: `solid-js-2`, `solid-signals-2` (2.0.0-rc.20) and
-`vue-reactivity-3.6` (3.6.0-rc.14). The stable `@solidjs/signals` row stays on
-0.13.13, because that package's `latest` tag points at a stale 2.0 release
-candidate. Update a library deliberately, run the
+npm aliases: `solid-js-2`, `solid-signals-2` (2.0.5) and
+`vue-reactivity-3.6` (3.6.0-rc.18). The first-generation rows stay on their
+own lines: `solid-js` 1.9.20 (`v1-latest`) and `@solidjs/signals` 0.13.13, the
+last 0.x release. Update a library deliberately, run the
 full suite, and publish a fresh run; the page lists the measured versions.
 
 Graph topology uses a vendored copy of the `random@5.4.1` generator
@@ -306,8 +306,8 @@ authors of these benchmark adapters.
 | [SolidJS 1.9](https://github.com/solidjs/solid)                                        | [Ryan Carniato](https://github.com/ryansolid) and contributors                         | [solid.ts](src/frameworks/solid.ts)                     |
 | [uSignal](https://github.com/WebReflection/usignal)                                    | [Andrea Giammarchi](https://github.com/WebReflection) and contributors                 | [uSignal.ts](src/frameworks/uSignal.ts)                 |
 | [Vue Reactivity 3.5](https://github.com/vuejs/core/tree/main/packages/reactivity)      | [Evan You](https://github.com/yyx990803) and Vue contributors                          | [vueReactivity.ts](src/frameworks/vueReactivity.ts)     |
-| [@solidjs/signals 2.0 RC](https://github.com/solidjs/solid/tree/main/packages/signals) | [Ryan Carniato](https://github.com/ryansolid) and contributors                         | [solidSignals2.ts](src/frameworks/solidSignals2.ts)     |
-| [SolidJS 2.0 RC](https://github.com/solidjs/solid)                                     | [Ryan Carniato](https://github.com/ryansolid) and contributors                         | [solidJs2.ts](src/frameworks/solidJs2.ts)               |
+| [@solidjs/signals 2.0](https://github.com/solidjs/solid/tree/main/packages/signals)    | [Ryan Carniato](https://github.com/ryansolid) and contributors                         | [solidSignals2.ts](src/frameworks/solidSignals2.ts)     |
+| [SolidJS 2.0](https://github.com/solidjs/solid)                                        | [Ryan Carniato](https://github.com/ryansolid) and contributors                         | [solidJs2.ts](src/frameworks/solidJs2.ts)               |
 | [Vue Reactivity 3.6 RC](https://github.com/vuejs/core/tree/main/packages/reactivity)   | [Evan You](https://github.com/yyx990803) and Vue contributors                          | [vueReactivity36.ts](src/frameworks/vueReactivity36.ts) |
 | [Dalien Signals](https://github.com/justjake/dalien-signals)                           | [Jake Teton-Landis](https://github.com/justjake); based on Johnson Chu's Alien Signals | [dalien.ts](src/frameworks/dalien.ts)                   |
 | [Anod](https://github.com/visj/anod)                                                   | [Vilhelm Sjölund](https://github.com/visj) and contributors                            | [anod.ts](src/frameworks/anod.ts)                       |

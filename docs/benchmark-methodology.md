@@ -48,12 +48,11 @@ results, or could have changed them, without any library changing.
 | The report counted every raw first place as a win and described the score as covering all tests.                                                                   | Differences inside the noise were presented as wins.                                                                                          | Wins require paired ratio ranges (same machine, or matched processes on one machine) entirely below 1, and disjoint median intervals only for single-process runs; overlapping results are marked `≈`; the score note names the shared-scenario count.                                                                       |
 
 Version policy: every dependency is pinned to its npm `latest` dist-tag at the
-time of the update. `@solidjs/signals` is the exception: its `latest` tag
-points to `2.0.0-rc.0` (a stale release candidate with a new effect API) while
-release candidates ship almost daily, so it stays on the newest stable release,
-0.13.13, as the stable row. The 2.0 line is measured separately (below).
-`@pravosleva/reactive-engine` has no stable release containing
-`ReactiveEngineCore`; it follows its `latest` beta.
+time of the update. Second generations are separate rows: `solid-js` and
+`@solidjs/signals` 2.0 (now `latest`) are measured through aliases next to
+`solid-js` 1.9 (`v1-latest`) and `@solidjs/signals` 0.13.13 (the last 0.x
+release), and `@vue/reactivity` 3.6 through its release-candidate alias next
+to 3.5. Kairo follows its `alpha` tag (see the adapter recheck).
 
 v3 and earlier logs are not comparable with v4: build mode, sample counts,
 warmup, ordering and the cap rule all changed.
@@ -248,7 +247,7 @@ invalidate shallow signals.
 
 Fourteen active adapters expose native owner disposal (`createScope`): Alien
 Signals, anod, dalien-signals, lite-signal, @maverick-js/signals, Oby, S.js,
-@solidjs/signals 0.13 and 2 RC, SolidJS 1.9 and 2 RC, Svelte 5, and Vue 3.5
+@solidjs/signals 0.13 and 2, SolidJS 1.9 and 2, Svelte 5, and Vue 3.5
 and 3.6 RC. One lifecycle row constructs,
 updates, and disposes graphs over 1000 cycles; another times disposal of a
 retained 1024-node graph. Post-disposal writes must trigger neither computations

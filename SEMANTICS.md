@@ -77,7 +77,7 @@ Adapters measure each library's reactive core, built as it ships to production:
 Generations of one library run as separate rows with one shared adapter, so a
 difference between them is the library's, not the adapter's:
 
-- **Solid 1.9 → @solidjs/signals 0.13 → 2.0 RC** (`solid-js-2`,
+- **Solid 1.9 → @solidjs/signals 0.13 → 2.0** (`solid-js-2`,
   `solid-signals-2` aliases). Solid 2 stages writes until `flush()`. Both 2.0
   adapters keep the 0.13 adapter's commit policy: flush at the end of a batch
   and before an untracked read, never during tracked reads. `solid-js` 2 maps
@@ -108,9 +108,10 @@ Other additions in v4:
 - **Maverick Signals**: lazy computeds and microtask-batched effects, flushed
   with `tick()` at each commit; `root` provides native disposal.
 - **Cellx**: computed cells pull synchronously; propagation to subscribers waits
-  for `release()`, which the adapter calls at each commit. cellx 2.4.0 lists the
-  libraries of its own benchmark as exact peer dependencies; it does not import
-  them, and its worker bundles only `cellx` and `@riim/event`.
+  for `release()`, which the adapter calls at each commit. cellx 3 creates value
+  and computed cells with one `cellx()` factory and renamed `autorun` to
+  `effect`; the adapter maps them one to one. Its worker bundles only `cellx`
+  and `@riim/event`.
 - **ReScript Signals**: the package entry re-exports ReScript module aliases,
   which compile to `undefined` in JavaScript, so the generated modules are
   imported directly. Effects run synchronously; `Signal.batch` defers them.
@@ -128,9 +129,9 @@ and propagation algorithms are left to each library's documentation.
 | dalien-signals               | `startBatch`/`endBatch`                         | `effectScope`         | yes                            |
 | reactive-engine              | native `batch`                                  | –                     | yes                            |
 | lite-signal                  | `registry.batch`                                | effect as owner       | yes                            |
-| @solidjs/signals 0.13 / 2 RC | staged until `flush()`                          | `createRoot`          | no                             |
+| @solidjs/signals 0.13 / 2    | staged until `flush()`                          | `createRoot`          | no                             |
 | SolidJS 1.9                  | `batch`                                         | `createRoot`          | no                             |
-| SolidJS 2 RC                 | staged until `flush()`                          | `createRoot`          | no                             |
+| SolidJS 2                    | staged until `flush()`                          | `createRoot`          | no                             |
 | Preact Signals               | `batch`                                         | –                     | yes                            |
 | @reactively                  | effects queued; `stabilize()` at commit         | –                     | yes                            |
 | s-js                         | `S.freeze`                                      | `S.root`              | no                             |

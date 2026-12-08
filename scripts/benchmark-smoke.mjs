@@ -49,7 +49,7 @@ const selections = [
     // Second generations and architectural families: production workers,
     // native lifecycle where claimed, and the cellx layer workload.
     framework:
-      "@solidjs/signals 2 RC,SolidJS 2 RC,@vue/reactivity 3.6 RC,dalien-signals,anod,@reatom/core,@maverick-js/signals,cellx,rescript-signals",
+      "@solidjs/signals 2,SolidJS 2,@vue/reactivity 3.6 RC,dalien-signals,anod,@reatom/core,@maverick-js/signals,cellx,rescript-signals",
     // "diamond" would also select the mesh graph rows, on which Reatom 1001
     // exhausts a 4 GB heap (its retained memory grows with graph depth);
     // full runs record that as a failed row.

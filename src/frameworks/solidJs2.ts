@@ -4,6 +4,6 @@ import * as solid2 from "solid-js-2-client";
 import { createSolid2Framework, Solid2Api } from "./solid2Factory";
 
 export const solid2Framework = createSolid2Framework(
-  "SolidJS 2 RC",
+  "SolidJS 2",
   solid2 as unknown as Solid2Api
 );
