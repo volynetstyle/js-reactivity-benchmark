@@ -17,7 +17,8 @@ test("stress failures and lifecycle gaps leave a common core leaderboard with ex
       'a , heavy , FAILED , , , , large_graph , dag , FAILED kind=stack-overflow reason="deep graph"',
       "b , heavy , >1500 , , , , large_graph , dag , CENSORED samples=0 ceiling=1500ms",
       'a , native lifecycle , FAILED , , , , lifecycle , native , FAILED kind=error reason="dispose"',
-    ].join("\n")
+    ].join("\n"),
+    { minGroupScenarios: 1 }
   );
   expect(parsed.commonTests).toEqual(["common"]);
   expect(
@@ -40,8 +41,9 @@ test("stress failures and lifecycle gaps leave a common core leaderboard with ex
     unsupported: 1,
   });
   const html = renderResultsPage(parsed);
+  expect(html).toContain("3 scenarios total · 1 in core performance score");
   expect(html).toContain(
-    "3 scenarios total · 1 in core performance score · 1 stress / scalability scenarios · 1 lifecycle capability scenarios"
+    "1 stress / scalability scenarios · 1 lifecycle capability scenarios"
   );
   expect(html).toContain("Stress / Scalability Suite");
   expect(html).toContain("Stress coverage: 0/1 completed · 1 failed");
@@ -124,26 +126,109 @@ describe("benchmark result quality", () => {
   });
 });
 
-test("censored pilots never set the best time or enter an exact score", () => {
+test("censored rows never set the best time; they make the score a lower bound with no exact rank", () => {
   const parsed = parseBenchOutput(
     [
       "a , t , 2000 , , , , update , stable , samples=10",
       "b , t , >1500 , , , , update , stable , CENSORED samples=0 ceiling=1500ms",
       "a , common , 1 , , , , update , stable , samples=10",
       "b , common , 2 , , , , update , stable , samples=10",
-    ].join("\n")
+    ].join("\n"),
+    { minGroupScenarios: 1 }
   );
-  expect(parsed.frameworks[0]).toMatchObject({ name: "a", relativeScore: 1 });
-  expect(parsed.frameworks[1]).toMatchObject({
+  // The censored scenario stays in everybody's score.
+  expect(parsed.commonTests).toEqual(["t", "common"]);
+  expect(parsed.excludedCoreTests).toEqual([]);
+  expect(parsed.frameworks[0]).toMatchObject({
+    name: "a",
+    relativeScore: 1,
+    rank: 1,
+    lowerBound: false,
+  });
+  const b = parsed.frameworks[1];
+  expect(b).toMatchObject({
     name: "b",
     unranked: false,
-    relativeScore: 2,
+    lowerBound: true,
+    bestPossibleRank: 2,
   });
-  expect(parsed.commonTests).toEqual(["common"]);
-  expect(renderResultsPage(parsed)).toContain("&gt;1500.00 ms");
-  expect(renderResultsPage(parsed)).toContain(
-    "1 core scenarios excluded for all participants"
+  expect(b.rank).toBeUndefined();
+  // The ceiling enters as a lower bound of b's time (1500 / 2000).
+  expect(b.relativeScore).toBeCloseTo(Math.sqrt(0.75 * 2));
+  const page = renderResultsPage(parsed);
+  expect(page).toContain("&gt;1500.00 ms");
+  expect(page).toContain("≥1.22x");
+  expect(page).toContain('<td class="rank">≥2</td>');
+  expect(page).toContain("0 core scenarios excluded for all participants");
+});
+
+test("a workload group below the coverage requirement is diagnostic, not weighted", () => {
+  // Three update scenarios and one pull scenario. Weighted as a group, the
+  // single pull row would carry half of every score and reverse the order.
+  const parsed = parseBenchOutput(
+    [
+      "a , u1 , 1 , , , , update , stable , samples=10",
+      "a , u2 , 1 , , , , update , stable , samples=10",
+      "a , u3 , 1 , , , , update , stable , samples=10",
+      "a , p , 100 , , , , pull , dirty , samples=10",
+      "b , u1 , 2 , , , , update , stable , samples=10",
+      "b , u2 , 2 , , , , update , stable , samples=10",
+      "b , u3 , 2 , , , , update , stable , samples=10",
+      "b , p , 1 , , , , pull , dirty , samples=10",
+    ].join("\n")
   );
+  expect(parsed.minGroupScenarios).toBe(3);
+  expect(parsed.scoredGroups).toEqual(["update"]);
+  expect(parsed.commonTests).toEqual(["u1", "u2", "u3"]);
+  expect(parsed.diagnosticTests).toEqual(["p"]);
+  expect(parsed.excludedCoreTests).toEqual([]);
+  expect(parsed.frameworks.map((framework) => framework.name)).toEqual([
+    "a",
+    "b",
+  ]);
+  expect(parsed.frameworks[0].relativeScore).toBe(1);
+  expect(parsed.frameworks[1].relativeScore).toBe(2);
+  // The flat secondary metric uses the same scored rows.
+  expect(parsed.frameworks[1].flatScore).toBe(2);
+  const page = renderResultsPage(parsed);
+  expect(page).toContain("1 core diagnostic scenarios (group below 3 scenarios)");
+  expect(page).toContain("<li>p (pull)</li>");
+  expect(page).toContain(
+    "Flat geometric mean (secondary, not ranked): 2.00x"
+  );
+});
+
+test("a diagnostic row: censoring keeps the exact rank, a semantic failure unranks", () => {
+  const rows = [
+    "a , u1 , 1 , , , , update , stable , samples=10",
+    "a , u2 , 1 , , , , update , stable , samples=10",
+    "a , u3 , 1 , , , , update , stable , samples=10",
+    "a , p , 1 , , , , pull , dirty , samples=10",
+    "b , u1 , 2 , , , , update , stable , samples=10",
+    "b , u2 , 2 , , , , update , stable , samples=10",
+    "b , u3 , 2 , , , , update , stable , samples=10",
+  ];
+  const censored = parseBenchOutput(
+    [
+      ...rows,
+      "b , p , >1500 , , , , pull , dirty , CENSORED samples=0 ceiling=1500ms censor_phase=pilot",
+    ].join("\n")
+  );
+  expect(censored.diagnosticTests).toEqual(["p"]);
+  const b = censored.frameworks.find((framework) => framework.name === "b");
+  // Not a lower bound: the censored row contributes nothing to the score.
+  expect(b).toMatchObject({ unranked: false, lowerBound: false, rank: 2 });
+  expect(b.relativeScore).toBe(2);
+
+  const failed = parseBenchOutput(
+    [
+      ...rows,
+      'b , p , FAILED , , , , pull , dirty , FAILED kind=incorrect reason="wrong sum"',
+    ].join("\n")
+  );
+  expect(
+    failed.frameworks.find((framework) => framework.name === "b")
+  ).toMatchObject({ unranked: true });
 });
 
 test("an entirely censored publication renders without inventing a leader", () => {
@@ -162,7 +247,8 @@ test("families have equal weight and the flat score remains available", () => {
       "b , u1 , 3 , , , , update , stable , samples=10",
       "b , u2 , 3 , , , , update , stable , samples=10",
       "b , c1 , 1 , , , , creation , allocation , samples=10",
-    ].join("\n")
+    ].join("\n"),
+    { minGroupScenarios: 1 }
   );
   const a = parsed.frameworks.find((framework) => framework.name === "a");
   const b = parsed.frameworks.find((framework) => framework.name === "b");
@@ -177,7 +263,8 @@ test("paired machine ratios cancel shared host speed despite overlapping absolut
     [
       "a , t , 2 , , , , update , stable , samples=30 machines=3 machine_range=1..4 machine_estimates=1;2;4",
       "b , t , 2.8 , , , , update , stable , samples=30 machines=3 machine_range=1.4..5.6 machine_estimates=1.4;2.8;5.6",
-    ].join("\n")
+    ].join("\n"),
+    { minGroupScenarios: 1 }
   );
   expect(intervalsOverlap(...parsed.rows)).toBe(false);
   expect(decisive(...parsed.rows)).toBe(true);
@@ -211,7 +298,8 @@ test("overall scores use the same scenario intersection despite lifecycle gaps",
       "a , common , 10 , , , , update , stable , samples=3",
       "b , common , 20 , , , , update , stable , samples=3",
       "b , optional lifecycle , 0.001 , , , , lifecycle , native , samples=3",
-    ].join("\n")
+    ].join("\n"),
+    { minGroupScenarios: 1 }
   );
   expect(parsed.commonTests).toEqual(["common"]);
   expect(parsed.frameworks.map((framework) => framework.relativeScore)).toEqual(
@@ -262,13 +350,13 @@ test("overlapping median intervals are ties, not wins", () => {
       "a , t , 1.00 , , , , update , stable , samples=10 median_ci95=0.9..1.1",
       `b , t , 1.05 , , , , update , stable , samples=10 median_ci95=${bInterval}`,
     ].join("\n");
-  const tied = parseBenchOutput(log("1.0..1.2"));
+  const tied = parseBenchOutput(log("1.0..1.2"), { minGroupScenarios: 1 });
   expect(intervalsOverlap(tied.rows[0], tied.rows[1])).toBe(true);
   const tiedPage = renderResultsPage(tied);
   expect(tiedPage).toContain("+5.0% ≈");
   expect(tiedPage).toContain("0 decisive test wins");
 
-  const clear = parseBenchOutput(log("1.2..1.3"));
+  const clear = parseBenchOutput(log("1.2..1.3"), { minGroupScenarios: 1 });
   expect(intervalsOverlap(clear.rows[0], clear.rows[1])).toBe(false);
   expect(renderResultsPage(clear)).toContain("1 decisive test wins");
 });
@@ -282,7 +370,8 @@ test("failed rows are results: shown, not scored, and never ranked on a subset",
       "a , hard , 10 , , , , update , dag , samples=10",
       "b , hard , 20 , , , , update , dag , samples=10",
       'c , hard , FAILED , , , , update , dag , FAILED kind=out-of-memory reason="worker exited with code 134"',
-    ].join("\n")
+    ].join("\n"),
+    { minGroupScenarios: 1 }
   );
   const c = parsed.frameworks.find((framework) => framework.name === "c");
   expect(c).toMatchObject({ unranked: true });
@@ -324,7 +413,8 @@ test("intervals are labelled with what they actually cover", () => {
   expect(
     renderResultsPage(
       parseBenchOutput(
-        "a , t , 1 , , , , update , stable , samples=10 median_ci95=0.9..1.1"
+        "a , t , 1 , , , , update , stable , samples=10 median_ci95=0.9..1.1",
+        { minGroupScenarios: 1 }
       )
     )
   ).toContain("The leaderboard score has no interval of its own");

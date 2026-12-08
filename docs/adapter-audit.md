@@ -1,7 +1,7 @@
 # Adapter audit
 
 Reviewed against the exact installed versions in `package.json` and
-`pnpm-lock.yaml`. The active comparison consists of the 29 entries in
+`pnpm-lock.yaml`. The active comparison consists of the 30 entries in
 [`frameworkCatalog.json`](../src/frameworkCatalog.json); tests verify that it
 matches [`config.ts`](../src/config.ts). Upstream links and author credits for
 every integration, including inactive ones, are in the
@@ -33,6 +33,7 @@ keep. Native lifecycle workloads run only for adapters with a real owner scope.
 | Adapter / line                       | Sources and computeds                                                                     | Effects, commit and ownership                                                                                                         |
 | ------------------------------------ | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | Reflex                               | Native callable read, native `.set`, native callable computed                             | Native `effect` and `batch`; runtime configured with `effectStrategy: "sab"`; no owner API exposed                                    |
+| Reflex Quant                         | One object per node holding the native handle; shared module-level `read`/`write` methods call native `get`/`set` (no per-node closure, see the bridge note below) | Native `effect` (disposer calls native `dispose`) and native `batch`; no owner API exposed, so `withBuild` runs the builder directly |
 | Alien Signals                        | Native callable source for read/write, callable computed                                  | Native effect with void-return boundary, `startBatch`/`endBatch` in `finally`, native `effectScope`                                   |
 | Reactive Engine                      | `.value` accessors over `ReactiveEngineCore`                                              | Native effect and explicit batch, logger disabled; engine replaced between fresh fixtures; no fabricated owner scope                  |
 | Lite Signal                          | Registry callables and `.set`                                                             | Registry effect/batch; effect owns an untracked scope body; fresh registry per fixture, lazy capacity allocation with explicit limits |
@@ -67,6 +68,17 @@ keep. Native lifecycle workloads run only for adapters with a real owner scope.
   subclass can expose `read/write` without accessor closures. `$mol_wire` does
   this. Property APIs still need a method/property bridge; such a bridge can
   use shared prototype methods too and is not inherently a closure requirement.
+- Bridge shape is not uniform today, and that is an open question, not a
+  settled contract. Reflex Quant (the benchmark author's library) and
+  `$mol_wire` allocate no per-node closure: Quant's adapter shares module-level
+  `read`/`write` methods over native `get`/`set`, and `$mol_wire` exposes a
+  native subclass. Preact, Vue, Svelte, uSignal and other property or handle
+  APIs allocate a wrapper plus closures per node. A 2026-11 audit (Q11) measured
+  large creation-row differences on a busy host when those adapters were
+  rewritten with shared methods (preliminary). Whether rows should measure each
+  library's natural API or a normalized bridge is being decided by a separate
+  controlled native-vs-normalized A/B before any adapter changes; until then no
+  adapter is rewritten for this reason.
 - Anod needs a context bridge because its dependency reads are explicit.
 - Staged Solid cores need the observer check and untracked-read flush so a
   benchmark read sees committed writes; tracked reads never flush. Reads inside
@@ -129,7 +141,7 @@ commit and the same machine/runtime/profile to measure the changes.
 [`frameworkAdapters.test.ts`](../tests/frameworkAdapters.test.ts) checks method
 accessors with object replacement, nested transaction delivery, synchronous
 initial observation, ignored numeric callback returns, and fixture disposal
-for all 29 active rows, including native queued-work disposal policies.
+for all 30 active rows, including native queued-work disposal policies.
 Existing adapter and observed-workload tests additionally
 check values, dynamic dependency detachment, delivery coverage, and supported
 native graph lifecycles. A prototype-method probe in

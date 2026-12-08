@@ -272,7 +272,9 @@ test("the leaderboard is scored per machine round, not from merged medians", () 
       ],
     })
   );
-  const parsed = parseBenchOutput(mergeShardData(shards).log);
+  const parsed = parseBenchOutput(mergeShardData(shards).log, {
+    minGroupScenarios: 1,
+  });
   // Merged medians are identical (2 and 3 for both), which would score both
   // 1.00x; within each machine they are not.
   expect(parsed.rows.map((row) => row.time)).toEqual([2, 2, 3, 3]);
@@ -441,11 +443,18 @@ test("censoring on one machine preserves measured machines as partial evidence",
   expect(b.statistics).toBeUndefined();
   expect(b.interval).toMatchObject({ lowMs: 20, highMs: 20 });
   expect(b.machines).toHaveLength(3);
-  const parsed = parseBenchOutput(log);
-  expect(
-    parsed.frameworks.find((framework) => framework.name === "b").unranked
-  ).toBe(false);
-  expect(parsed.commonTests).toEqual(["common"]);
+  const parsed = parseBenchOutput(log, { minGroupScenarios: 1 });
+  const parsedB = parsed.frameworks.find((framework) => framework.name === "b");
+  // The partial row keeps scenario s in everybody's score; machine 2 enters b's
+  // score at its ceiling, so b's score is a lower bound without an exact rank.
+  expect(parsedB).toMatchObject({ unranked: false, lowerBound: true });
+  expect(parsed.commonTests).toEqual(["s", "common"]);
+  // Round scores: machines 1 and 3 exact (2, 2); machine 2 has 1500 / 10.
+  expect(parsedB.roundScores.map((value) => value.toFixed(4))).toEqual(
+    [2, Math.sqrt(150 * 2), 2].map((value) => value.toFixed(4))
+  );
+  const parsedA = parsed.frameworks.find((framework) => framework.name === "a");
+  expect(parsedA).toMatchObject({ rank: 1, lowerBound: false, relativeScore: 1 });
   expect(
     parsed.rows.find((row) => row.framework === "b" && row.test === "s")
   ).toMatchObject({
@@ -456,6 +465,87 @@ test("censoring on one machine preserves measured machines as partial evidence",
   });
   expect(renderResultsPage(parsed)).toContain("2/3 measured · PARTIAL");
   expect(log).toContain("censor_machines=2");
+  expect(log).toContain("censor_ceilings=1500.000000");
+});
+
+test("a censored engine cannot change other engines' scores (monotone in time)", () => {
+  // b is censored on every machine in s: kept as a lower bound for b, and a's
+  // and c's scores are the same as when b completes slowly instead.
+  const build = (censorB) => {
+    const shards = [1, 2, 3].map((round) =>
+      shard({
+        round,
+        index: 1,
+        count: 1,
+        scenarios: ["s", "common"],
+        cpu: `cpu ${round}`,
+        rows: [
+          ["a", "s", 10],
+          ["b", "s", 3000],
+          ["c", "s", 20],
+          ["a", "common", 4],
+          ["b", "common", 8],
+          ["c", "common", 4],
+        ],
+      })
+    );
+    if (censorB)
+      for (const [index, item] of shards.entries()) {
+        const ceilingMs = 1500 + index * 100;
+        Object.assign(item.json.rows[1], {
+          capped: true,
+          censored: true,
+          ceilingMs,
+          estimateMs: undefined,
+          statistics: undefined,
+          rounds: [],
+        });
+        item.log = item.log.replace(
+          /^b\s+ , s\s+ , .*$/m,
+          line([
+            "b",
+            "s",
+            `>${ceilingMs}`,
+            "",
+            "",
+            "",
+            "update",
+            "stable",
+            `CENSORED samples=0 ceiling=${ceilingMs}ms`,
+          ])
+        );
+      }
+    const { log, samples } = mergeShardData(shards);
+    return { parsed: parseBenchOutput(log, { minGroupScenarios: 1 }), log, samples };
+  };
+  const censored = build(true);
+  const measured = build(false);
+  expect(censored.log).toContain(
+    "censor_machines=1;2;3 censor_ceilings=1500.000000;1600.000000;1700.000000"
+  );
+  expect(
+    censored.samples.rows.find((row) => row.id === "b :: s").censoredMachines
+  ).toHaveLength(3);
+  expect(censored.parsed.commonTests).toEqual(["s", "common"]);
+  for (const name of ["a", "c"]) {
+    const score = (parsed) =>
+      parsed.frameworks.find((framework) => framework.name === name);
+    expect(score(censored.parsed).relativeScore).toBe(
+      score(measured.parsed).relativeScore
+    );
+    expect(score(censored.parsed).lowerBound).toBe(false);
+  }
+  const b = censored.parsed.frameworks.find((framework) => framework.name === "b");
+  expect(b).toMatchObject({ lowerBound: true });
+  expect(b.rank).toBeUndefined();
+  // Lower bound: never above the score b gets when it finishes at 3000 ms.
+  expect(b.relativeScore).toBeLessThanOrEqual(
+    measured.parsed.frameworks.find((framework) => framework.name === "b")
+      .relativeScore
+  );
+  expect(censored.parsed.frameworks.map((framework) => framework.name)).toEqual(
+    ["a", "c", "b"]
+  );
 });
 
 test("rounds must cover the same rows with the same partition", () => {

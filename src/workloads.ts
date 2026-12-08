@@ -119,9 +119,16 @@ export const perfTests: TestConfig[] = [
     nSources: 4,
     readFraction: 1,
     iterations: 10000,
+    // Semantics v5: the graph is built and observed in setup (one warm
+    // iteration, measureBuild false), so the timed region holds only commits
+    // and the dirty sink pass that follows each of them.
+    warmupIterations: 1,
+    // Each commit writes one source and every sink is read after it, so the
+    // 91 nodes downstream of that source are recomputed: 10,000 x 91, the same
+    // for lazy and eager engines (measured on all 26 engines that complete the
+    // row). The sum comes from the reference oracle in setup.
     expected: {
-      sum: 5242355712,
-      count: 224,
+      count: 910000,
     },
   },
   {

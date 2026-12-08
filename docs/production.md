@@ -75,7 +75,7 @@ Remove-Item Env:BENCH_FRAMEWORK, Env:BENCH_FILTER
 ```
 
 `pnpm verify:production` copies only `dist/` into an OS temporary directory and
-runs one checked scenario for all 29 frameworks. It starts from
+runs one checked scenario for all 30 frameworks. It starts from
 `NODE_ENV=development` and checks that the runner establishes the actual
 production environment. CI runs this after the adapter smoke tests and
 the real two-shard merge check. Temporary verification outputs are removed.

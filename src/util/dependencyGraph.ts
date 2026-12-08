@@ -149,7 +149,10 @@ export function runGraph(
         }
       } else {
         framework.withBatch(writeBatch);
-        if (mode === "mixed" && sinkReadMode === "per-batch") read();
+        // "pull" is the dirty-read workload: every commit is followed by a sink pass, so a lazy engine
+        // has to re-evaluate what the writes invalidated. (Before, nothing was read inside the loop.)
+        if (mode === "pull" || (mode === "mixed" && sinkReadMode === "per-batch"))
+          read();
       }
     }
     return read();

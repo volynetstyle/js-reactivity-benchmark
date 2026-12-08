@@ -3,8 +3,9 @@
 Measurement protocol v3 supersedes the original v4 measurement decisions below:
 steady workloads collect once after fixture setup; creation retains per-call
 GC. Creation censors its cold pilot; steady and throughput workloads censor
-the first validated post-warmup invocation. Cold steady calls and warmup use
-only the catastrophic row watchdog. Comparisons use paired
+the first validated post-warmup invocation. Since semantics v5 the pilot and
+warm-ups share the probe's ceiling: exceeding the budget in any of them censors
+the row, never fails it. Comparisons use paired
 ratios, the overall score balances workload groups equally, and the schedule
 uses seeded/reversed/half-rotated permutations after first-round calibration.
 The workload contract stays v4; old protocol measurements require a fresh run.
@@ -44,7 +45,7 @@ results, or could have changed them, without any library changing.
 | Within-process samples cannot show between-process variance.                                                                                                       | One process per row was a single draw of JIT and allocation layout.                                                                           | Optional `BENCH_ROUNDS`: fresh-process repetitions, median of round medians plus their range.                                                                                                     |
 | Oby and Reactively adapters called `fn()` before creating the effect.                                                                                              | Every effect body ran twice on installation (once untracked), charged to timed effect installation.                                           | Native `sync: "init"` (Oby) and a single tracked `get()` (Reactively).                                                                                                                            |
 | `@preact/signals` is the Preact integration and loads `preact` and its hooks.                                                                                      | Extra modules in the worker; not the framework-agnostic core the other adapters measure.                                                      | `@preact/signals-core`.                                                                                                                                                                           |
-| The report counted every raw first place as a win and described the score as covering all tests.                                                                   | Differences inside the noise were presented as wins.                                                                                          | Wins require disjoint median intervals; overlapping results are marked `≈`; the score note names the shared-scenario count.                                                                       |
+| The report counted every raw first place as a win and described the score as covering all tests.                                                                   | Differences inside the noise were presented as wins.                                                                                          | Wins require paired ratio ranges (same machine, or matched processes on one machine) entirely below 1, and disjoint median intervals only for single-process runs; overlapping results are marked `≈`; the score note names the shared-scenario count.                                                                       |
 
 Version policy: every dependency is pinned to its npm `latest` dist-tag at the
 time of the update. `@solidjs/signals` is the exception: its `latest` tag
@@ -63,7 +64,7 @@ Parallelism runs on separate CI runner VMs, not on one machine.
 
 | Source                                                                                                                                                                                                   | Finding                                                                                                                                                                                                                                                     | Decision                                                                                                                                |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| [Duet benchmarking (Bulej et al., ICPE 2020)](https://arxiv.org/abs/2001.05811)                                                                                                                          | Running two artifacts concurrently on one machine, with a start barrier, cancels shared cloud noise. It loses accuracy when the workloads differ in length (the shorter one's resources go idle) or in bottleneck, and SMT siblings and throttling skew it. | Not used for absolute rows: 24 libraries with very different durations and allocation profiles would interfere asymmetrically.          |
+| [Duet benchmarking (Bulej et al., ICPE 2020)](https://arxiv.org/abs/2001.05811)                                                                                                                          | Running two artifacts concurrently on one machine, with a start barrier, cancels shared cloud noise. It loses accuracy when the workloads differ in length (the shorter one's resources go idle) or in bottleneck, and SMT siblings and throttling skew it. | Not used for absolute rows: 30 adapters with very different durations and allocation profiles would interfere asymmetrically.          |
 | [Laaber, Scheuner, Leitner (EMSE 2019)](https://research.chalmers.se/en/publication/511491)                                                                                                              | Cloud microbenchmark variability ranges from a CV of 0.03% to over 100%. Running test and control on the same instance, in randomized order, detects slowdowns of 10% or less with high confidence.                                                         | Shards split scenarios, never frameworks, so every per-scenario comparison is made on one VM, in rotated order.                         |
 | [CodSpeed: benchmarks in CI without noise](https://codspeed.io/blog/benchmarks-in-ci-without-noise); [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) | The same `ubuntu-latest` label lands on different CPUs (e.g. Intel Xeon 8370C, AMD EPYC 7763 / 9V74); GitHub documents vCPU counts, not CPU models.                                                                                                         | Every shard records its CPU; optional machine rounds measure each shard on several VMs and report the median and range across machines. |
 | [pyperf system tuning](https://pyperf.readthedocs.io/en/latest/system.html); [Google Benchmark: reducing variance](https://github.com/google/benchmark/blob/main/docs/reducing_variance.md)              | CPU isolation, pinning, and disabling SMT and boost reduce variance on one host.                                                                                                                                                                            | Not applicable to hosted runners; recorded as a limitation.                                                                             |
@@ -164,10 +165,15 @@ Large graph policies are uniform across adapters:
 | mixed / per-update | Commit one source write, then read selected sinks; repeat for each write.                          |
 | mixed / per-batch  | Commit an iteration's burst, then read selected sinks.                                             |
 | mixed / final-only | Commit each iteration's burst; read sinks after all iterations.                                    |
-| pull               | Commit each iteration's burst; read sinks at the end. Eager engines may still propagate on commit. |
+| pull               | Commit each iteration's burst, then read every selected sink: one dirty read pass per commit.      |
 | push               | Install effects, commit each iteration's burst, and return the final delivered sink values.        |
 
-The mixed runner also performs one final sink pass for the returned checksum.
+The mixed and pull runners also perform one final sink pass for the returned
+checksum. `dynamic/pure pull` builds and observes its graph in one untimed warm
+iteration (semantics v5), so its timed region holds only commits and the dirty
+read pass after each: every engine with exact counts recomputes the same
+910,000 nodes. Its graph has no effect on the leaves, so engines that do not
+cache unobserved computeds pay for that on every pass.
 These are synchronous graph simulations, not DOM rendering or browser event
 latency measurements. Push currently includes effect installation in the timed
 section; separate steady-state effect delivery is a future workload.
@@ -199,7 +205,7 @@ fixture reset. Intermediate failures cannot be hidden by a later correct run.
 By default each framework/scenario pair executes in a fresh serial child
 process containing only its selected library. Creation samples use fresh fixtures.
 Explicitly warm static full-read graphs reuse a fixture after an exact untimed
-checkpoint restore, leaf flush, and counter reset. Tests across all 14 adapters
+checkpoint restore, leaf flush, and counter reset. Tests across all active adapters
 verify identical sums and recomputation counts after restoration. The pilot is
 excluded from every measured median. A completed censored invocation is retained
 only for audit; interrupted probes have no completed duration. The parent
@@ -231,13 +237,19 @@ Fan PRNG and unique-write selection moved outside timing; the original source
 write sequence is preserved. Read-only schedules can be cached, but reactive
 nodes and cold registries cannot.
 
-The historical mutable-identity graph now checks all three effect values at
-each commit. Separate immutable-replacement and in-place/versioned publication
-rows make the publication policy explicit. In-place mutation alone is not
-assumed to invalidate shallow signals.
+The historical mutable-identity graph (molBench) checks all three effect
+values at each commit. Since semantics v5 its D computed returns a fresh array,
+as in the original molBench, and the commits use mixed parities, so D[2].x and
+F change at every commit and F's effect runs; before v5 an identity cut-off
+froze F on most engines and the row mostly timed `fib(16)`. Separate
+immutable-replacement and in-place/versioned publication rows make the
+publication policy explicit. In-place mutation alone is not assumed to
+invalidate shallow signals.
 
-Seven adapters expose native owner disposal: Alien Signals, lite-signal,
-@solidjs/signals, S.js, Oby, SolidJS, and Vue. One lifecycle row constructs,
+Fourteen active adapters expose native owner disposal (`createScope`): Alien
+Signals, anod, dalien-signals, lite-signal, @maverick-js/signals, Oby, S.js,
+@solidjs/signals 0.13 and 2 RC, SolidJS 1.9 and 2 RC, Svelte 5, and Vue 3.5
+and 3.6 RC. One lifecycle row constructs,
 updates, and disposes graphs over 1000 cycles; another times disposal of a
 retained 1024-node graph. Post-disposal writes must trigger neither computations
 nor effects. Other adapters have no fabricated lifecycle result.
@@ -268,7 +280,7 @@ Neither quick runs nor capped rows claim a p99.
 ### CI and reproducibility
 
 CI runs the complete adapter/workload tests, builds dedicated workers once,
-and verifies 23 isolated rows plus saved samples. Timing values are not pass/fail
+and verifies the isolated rows selected in `scripts/benchmark-smoke.mjs` plus saved samples. Timing values are not pass/fail
 thresholds on shared CI machines. Static and runtime checks reject console
 calls during measurement; report output occurs after timing.
 

@@ -3,10 +3,12 @@
 This suite compares reactive libraries as runtime profiles, not as one universal
 speed number.
 
-Current measurements follow **semantics v4**. See
-[the researched workload contracts](docs/benchmark-methodology.md) for
+Current measurements follow **semantics v5** ([changes from v4](#v5-changes)).
+See [the researched workload contracts](docs/benchmark-methodology.md) for
 creation, observation, batching, correctness, and diagnostic policies.
-Earlier logs must be rerun to compare with this contract.
+Earlier logs must be rerun to compare with this contract; v5 scores and ranks
+are not numerically comparable with v4, whose published results stay archived
+as a separate series ([bench-results/history/SERIES.md](bench-results/history/SERIES.md)).
 
 Every result should be read as:
 
@@ -121,6 +123,7 @@ and propagation algorithms are left to each library's documentation.
 | Adapter                      | Commit (how a write becomes visible to effects) | Native owner disposal | Minimal recomputation asserted |
 | ---------------------------- | ----------------------------------------------- | --------------------- | ------------------------------ |
 | reflex                       | `batch`, effects after the batch (SAB)          | –                     | yes                            |
+| reflex-quant                 | native `batch`, effects after the batch         | –                     | yes                            |
 | alien-signals                | `startBatch`/`endBatch`                         | `effectScope`         | yes                            |
 | dalien-signals               | `startBatch`/`endBatch`                         | `effectScope`         | yes                            |
 | reactive-engine              | native `batch`                                  | –                     | yes                            |
@@ -207,7 +210,7 @@ The report groups benchmarks into these families:
 | `update`      | Stable graph write and invalidation hot paths               |
 | `pull`        | Dirty computed reads, fan-in aggregation, and chain pulls   |
 | `push`        | Fan-out propagation and effect delivery                     |
-| `dynamic`     | Dependency churn, branch switching, cleanup, and retracking |
+| `publication` | Object publication behind equality / identity cut-offs      |
 | `large_graph` | Scaling behavior on larger DAGs                             |
 | `lifecycle`   | Create/dispose pressure and retained graph behavior         |
 | `baseline`    | Small propagation and historical reference cases            |
@@ -224,7 +227,9 @@ with natural GC only. Steady sampling also includes any natural GC triggered
 inside a timed workload. Legacy `true`/`inner`, `once`, and `false` map to
 `cold`, `steady`, and `throughput` respectively. Fixture preparation, validation
 and disposal stay outside timing. Earlier measurement protocols require fresh
-measurements; the workload semantics remain v4.
+measurements. One event-loop turn (`setImmediate`) runs after each teardown and
+before the next setup, outside timing, so a library that releases nodes from a
+microtask or a finalizer task cannot keep earlier fixtures alive.
 
 | Profile           | Warmup | Measured samples                                                             |
 | ----------------- | ------ | ---------------------------------------------------------------------------- |
@@ -273,31 +278,66 @@ max(1500 ms, 3 * fastest completed reference invocation in the same phase and sc
 
 For `cold` workloads (creation by default), the censor probe is the cold pilot.
 For `steady` and `throughput`, it is the first invocation after validated warmup.
-The cold call and warmup are protected only by `BENCH_ROW_TIMEOUT_MS`, the
-catastrophic watchdog. A successful steady probe is the first measured sample;
-the sample count, chronological order, warmup budget and GC policy stay unchanged.
+A successful steady probe is the first measured sample; the sample count,
+chronological order, warmup budget and GC policy stay unchanged.
 
-Once a reference exists, a watchdog starts on the worker's censor-start message
-and kills it when that invocation exceeds the ceiling. Setup, import, IPC and forced
-GC do not consume that budget. Until a reference exists, probes above the floor
-are deferred; after all available probes, they are censored or remeasured in a
-fresh process. Earlier references may make a ceiling more permissive than the
-eventual global best, never stricter. An in-process diagnostic cannot interrupt
-a synchronous invocation and uses deferral only.
+**Exceeding the time budget is never a semantic failure.** Every timed
+invocation before the censor decision (pilot, warm-ups and probe) is held to
+the same ceiling, and exceeding it in any of them censors the row: a slow
+cold call of a steady workload is censored, not failed. `failed` is reserved
+for real failures: an exception, a wrong result, a delivery or lifecycle
+contract violation, out-of-memory and stack overflow, and crashes. Each
+completed invocation is validated before its duration is judged, so a wrong
+result is `incorrect` and an exception `error`, whatever the call cost.
+
+Once a reference exists, the parent starts a soft timer on the worker's
+invocation-start message for each pilot, warm-up and probe call, and kills the
+worker when one exceeds the ceiling. Setup, teardown, import, IPC and forced GC
+do not consume that budget. In the first round a completed pre-decision call
+above the floor is deferred until the row's probe is known; after all probes of
+the scenario, the row is censored (at the first phase over the final ceiling)
+or remeasured in a fresh process under the final ceiling, where any phase over
+it censors at once.
+
+A probe calibrates the scenario only if the row's own pilot and warm-ups stay
+within the ceiling that probe would set. Supervision can stop a row before its
+probe only when an earlier call exceeds a provisional ceiling; such a row is
+either not calibration material by that rule, or its probe is provably above
+the best one. Earlier references may make a provisional ceiling more permissive
+than the final one, never stricter, so a kill always stands. The ceiling
+recorded for every censored row (killed or deferred) is decided after every
+participant's probe of the scenario in that machine round, so neither the
+verdict nor the ceiling depends on execution order. Later process rounds
+measure without the soft timer. An in-process diagnostic cannot interrupt a
+synchronous invocation and judges completed calls only.
+
+`BENCH_ROW_TIMEOUT_MS` (180 s) remains the emergency fuse for the whole worker.
+If it fires inside a timed invocation whose elapsed time reaches the scenario's
+final ceiling, the row is censored like any other; if it fires outside a timed
+invocation (setup, teardown) or before the elapsed time reaches the ceiling, it
+proves no budget overrun and the row is a `timeout` failure.
 
 A censored row is printed as `>threshold ms CENSORED samples=0`. It has no
 `estimateMs`, measured-sample statistics or uncertainty interval. `censor_phase`
-identifies `cold` or `steady`. A completed probe remains in the raw rounds as
-`censorMs` with its cold pilot and warmup for audit, but never becomes a measured
-sample. An interrupted probe has validation `not-completed`. The bound concerns
-that invocation; it does not establish a lower bound on an unknown median.
-Historical `SLOW/CAPPED` rows are likewise excluded from scores. Configure with
+names the invocation that exceeded the budget: `pilot`, `warmup`, `probe`, or
+`sample` (emergency fuse only); v4 logs use `cold` and `steady`. Completed
+pre-decision calls remain in the raw rounds (`pilotMs`, `warmupMs`, `censorMs`)
+for audit, but never become measured samples. An interrupted call has
+validation `not-completed`. In the core score a
+censored row enters at its machine round's ceiling as a lower bound of its time
+(the censoring policy's statement that the workload exceeded the budget), which
+makes that framework's score a lower bound; see
+[Core eligibility](#core-eligibility-and-suite-coverage). Historical
+`SLOW/CAPPED` rows carry no per-machine ceilings and keep their scenario out of
+the score. Configure with
 `BENCH_MIN_CEILING_MS` and `BENCH_MAX_SLOWDOWN`.
 
 If one machine censors while others measure, the row is **partial**: it retains
 the measured machines' median/range, their real `machine_ids`, measured/total
 coverage, censored machine IDs and all raw machine records. This is not a complete
-multi-machine estimate. No measurements are invented for censored machines.
+multi-machine estimate. No measurements are invented for censored machines: in
+the score, each censored machine contributes its own ceiling (`censor_ceilings`,
+aligned with `censor_machines`) as a lower bound.
 Any correctness failure still makes the scenario failed on merge.
 
 ### Core eligibility and suite coverage
@@ -306,10 +346,25 @@ Declared workload groups determine suites before measurement: `large_graph`
 is stress/scalability (13 scenarios), `lifecycle` is capability (2), and all
 other groups are core (36). This policy never depends on which library wins.
 Only failures in core scenarios prevent core eligibility. Every eligible
-participant is scored on the same fully measured core intersection. Missing,
-censored or partial core evidence excludes that scenario from all core scores,
-not its participant. If that intersection is empty, there is no ranked result.
-The page lists excluded scenario names and total/core/stress/capability counts.
+participant is scored on the same core intersection. Censoring never removes a
+scenario from other participants' scores: the best time comes from exact
+measurements only, and a censored engine enters at its ceiling, so its score is
+a lower bound (`≥`). Such an engine gets no exact rank among fully measured
+engines; the page shows the best place its bound allows (`≥k`). Because the
+score is monotone in every row time, an engine that stops being censored cannot
+make anybody else's score worse. A scenario is excluded from every score only
+when evidence is missing: an engine without a value in some machine round, or
+no exact measurement in some round. If the intersection is empty, there is no
+ranked result. The page lists excluded scenario names and
+total/core/stress/capability counts.
+
+A workload group enters the family-balanced score only with at least three
+independent scored scenarios. A smaller group is a coverage gap: its rows are
+published per test as diagnostics and are not given a 1/G share of every score.
+In v5 this applies to `pull`, whose only row is `dynamic/pure pull`.
+Diagnostic rows do not contribute to the numeric score; performance censoring on
+a diagnostic row does not affect ranking eligibility; a semantic failure still
+may (a failed core row, diagnostic or not, removes core eligibility).
 Stress and lifecycle failures, censoring, partial measurements and unsupported
 capabilities stay visible with coverage counts, without affecting core ranking.
 
@@ -343,8 +398,8 @@ The HTML report ranks libraries by a family-balanced geometric mean:
 ```txt
 r(L, test) = median_time(L, test) / best_median_time(test)
 family_score(L, group) = exp(mean(log(r(L, shared_tests_in_group))))
-score(L) = exp(mean(log(family_score(L, groups))))
-flat_score(L) = exp(mean(log(r(L, shared_test))))
+score(L) = exp(mean(log(family_score(L, groups with >= 3 shared tests))))
+flat_score(L) = exp(mean(log(r(L, the same scored tests))))  # secondary, unranked
 ```
 
 Lower is better. A score of `1.00x` means best on every included row.
@@ -361,10 +416,38 @@ score(L) = median over m of score_m(L), reported with min..max over m
 Each machine round is a complete leaderboard on its own set of VMs, so the
 range of `score_m` shows how much the ranking depends on which CPUs a run drew
 (the algorithm × microarchitecture interaction). A rank whose paired score
-ratios cross 1 against the preceding rank is marked `≈`. The legacy flat score
-is retained alongside the primary score. Without machine rounds the overall score
+ratios cross 1 against the preceding rank is marked `≈`. The flat score is
+published next to the primary score as a secondary metric without a rank of its
+own; it shows how much the result depends on the grouping. Without machine rounds the overall score
 has no interval: each scenario ran on one VM and different scenarios on
 different CPU models.
+
+## v5 Changes
+
+Semantics v5 follows a three-auditor review of v4 (2026-11-24, at 12f169b).
+Every change below alters what a row measures or how ranks form, so v5 starts a
+new results series.
+
+| Change | Before (v4) | v5 |
+| --- | --- | --- |
+| `dynamic/pure pull` | Graph built on the clock; 10,000 commits and one final read, so lazy engines did 0 dirty re-evaluations | One warm iteration in setup; every commit is followed by a read of every sink (910,000 recomputations for every engine with exact counts) |
+| Group coverage | `pull` (one row) carried 1/6 of every score | A group needs three scored scenarios to enter the balanced score; `pull` is diagnostic until then |
+| Group `dynamic` | Named for dependency churn, scored object publication | Renamed `publication` |
+| `molBench` | D returned the same array, so an identity cut-off froze F; the row mostly timed `fib(16)` | D returns a fresh array and commits use mixed parities, so F and its effect run at every commit |
+| `cellx1000` / `cellx2500` | Only first/last layer values checked; dead effects passed | Every effect's last delivered value is checked against its node |
+| Censored rows | Removed the scenario for every participant | Scored at the ceiling as a lower bound; the engine gets `≥` and no exact rank |
+| Censor ceiling | A killed row kept the provisional ceiling of probes seen so far | Every censored row records the scenario's final ceiling |
+| Budget in pilot and warm-up | Only the probe was supervised; a cold call or warm-up over budget ran to the 180 s watchdog and became a `timeout` failure, unranking the engine | Pilot, warm-ups and probe share the soft ceiling; exceeding it in any phase censors (`censor_phase` = `pilot`/`warmup`/`probe`); a watchdog stop inside a timed call past the ceiling also censors; `failed` means a real failure |
+| Calibration | Every completed probe could set the scenario ceiling | A probe calibrates only if the row's pilot and warm-ups fit the ceiling it would set, so early stops cannot change the ceiling |
+| Diagnostic rows | — | Do not contribute to the score; censoring on them does not affect eligibility; a semantic failure still does |
+| Sample loop | Synchronous: microtask/finalizer releases could not run between fixtures | One `setImmediate` turn after each teardown, outside timing |
+| Angular | Development mode (`ngDevMode` undefined) | `ngDevMode: false` defined at build time |
+| Delivery failures | Reported as `error` | Reported as `incorrect` |
+| TC39 adapter | Three Watcher scans per commit | One scan per pass, re-drained only on re-notification |
+
+An open question not decided in v5: whether property and handle APIs should be
+measured through their natural adapter bridge or a normalized one (see
+[the adapter audit](docs/adapter-audit.md#why-some-wrappers-remain)).
 
 ## Correctness Gate
 

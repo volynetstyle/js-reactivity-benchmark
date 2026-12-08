@@ -1,3 +1,4 @@
+import { DeliveryError } from "./delivery";
 import { fork } from "node:child_process";
 import { cpus, release, totalmem, type } from "node:os";
 import { existsSync, readFileSync } from "node:fs";
@@ -13,7 +14,7 @@ import {
 } from "./perfLogging";
 
 /** Results from different semantics versions must not be compared. */
-export const SEMANTICS_VERSION = "v4";
+export const SEMANTICS_VERSION = "v5";
 
 /**
  * cold: GC before every invocation; steady: GC after the first fixture setup;
@@ -78,7 +79,7 @@ export interface TimingRecord {
   censored?: boolean;
   gcMode: "cold" | "steady" | "throughput";
   ceilingMs?: number;
-  censorPhase?: "cold" | "steady";
+  censorPhase?: CensorPhase;
   /** Primary row score: the median, or the median of round medians. */
   estimateMs?: number;
   interval?: {
@@ -136,17 +137,41 @@ export interface FailedRecord {
   wallMs?: number;
 }
 
+/**
+ * The timed invocation a censoring decision refers to. `pilot` is the first
+ * (cold) call, which is also the censor probe of a cold-GC workload; `probe`
+ * is the first post-warmup call of a steady workload; `sample` is any later
+ * measured call, reached only by the emergency row watchdog.
+ */
+export type CensorPhase = "pilot" | "warmup" | "probe" | "sample";
+
+/** Invocations completed before the censor decision, already validated. */
+interface PreDecision {
+  pilotMs: number;
+  warmupMs: number[];
+  /** The censor probe: the pilot (cold GC) or the first post-warmup call. */
+  censorMs?: number;
+}
+
+/**
+ * A censor candidate: a timed invocation known to have lasted at least
+ * `boundMs`. The recorded ceiling is the scenario's final one; the candidate
+ * stands only if its bound reaches it.
+ */
+interface CensorCandidate {
+  kind: "censored";
+  id: string;
+  phase: CensorPhase;
+  boundMs: number;
+  /** `ceiling`: soft supervision or a completed call over the ceiling. */
+  source: "ceiling" | "watchdog";
+  completed?: PreDecision;
+}
+
 type CaseOutcome =
   | { kind: "measured"; id: string; round: RoundRecord; row: PerfRowStrings }
-  | {
-      kind: "deferred";
-      id: string;
-      pilotMs: number;
-      censorMs: number;
-      warmupMs: number[];
-      row: PerfRowStrings;
-    }
-  | { kind: "censored"; id: string; ceilingMs: number }
+  | ({ kind: "deferred"; id: string; row: PerfRowStrings } & Required<PreDecision>)
+  | CensorCandidate
   | { kind: "failed"; id: string; failure: RowFailure };
 
 /** Thrown when a produced result is wrong, as opposed to a crash. */
@@ -165,7 +190,8 @@ export function classifyFailure(text: string): FailureKind {
 
 function failureOf(error: unknown): RowFailure {
   const message = error instanceof Error ? error.message : String(error);
-  if (error instanceof ValidationError) return { kind: "incorrect", message };
+  if (error instanceof ValidationError || error instanceof DeliveryError)
+    return { kind: "incorrect", message };
   const kind = classifyFailure(message);
   return { kind: kind === "crashed" ? "error" : kind, message };
 }
@@ -238,7 +264,7 @@ function workloadFamily(name: string): [string, string] {
   if (name.startsWith("update")) return ["update", "write and pull"];
   if (name.startsWith("lifecycle/")) return ["lifecycle", "native ownership"];
   if (name.startsWith("mutable-object/") || name === "molBench")
-    return ["dynamic", "object publication"];
+    return ["publication", "object publication"];
   if (name.startsWith("many")) return ["push", "fan"];
   if (name.startsWith("dynamic/")) return ["large_graph", "dependency graph"];
   return ["baseline", "historical propagation"];
@@ -446,10 +472,12 @@ export async function runBenchmarks(): Promise<void> {
 
   if (process.env.BENCH_CASE) {
     const entry = registeredCases[0];
-    const outcome = measureCaseSafely(
+    const ceiling = process.env.BENCH_CEILING_MS?.trim();
+    const outcome = await measureCaseSafely(
       entry,
       readPositiveInteger("BENCH_ROUND", 1),
-      process.env.BENCH_DEFER_CAP === "1"
+      process.env.BENCH_DEFER_CAP === "1",
+      ceiling ? Number(ceiling) : undefined
     );
     if (process.send) {
       await new Promise<void>((resolve, reject) =>
@@ -510,14 +538,47 @@ interface RowState {
   entry: RegisteredCase;
   rounds: RoundRecord[];
   row?: PerfRowStrings;
-  capped?: {
-    pilotMs?: number;
-    censorMs?: number;
-    warmupMs?: number[];
-    ceilingMs: number;
-  };
+  capped?: CappedRow;
   failure?: RowFailure;
   wallMs?: number;
+}
+
+/** A censored row: the scenario's final ceiling and the phase that reached it. */
+interface CappedRow extends Partial<PreDecision> {
+  ceilingMs: number;
+  phase: CensorPhase;
+}
+
+/**
+ * The first completed pre-decision invocation over the ceiling, in
+ * chronological order. A cold workload's pilot is also its probe.
+ */
+function exceededPhase(
+  pre: PreDecision,
+  ceilingMs: number,
+  cold: boolean
+): CensorPhase | undefined {
+  if (pre.pilotMs > ceilingMs) return "pilot";
+  if (pre.warmupMs.some((ms) => ms > ceilingMs)) return "warmup";
+  if (!cold && pre.censorMs !== undefined && pre.censorMs > ceilingMs)
+    return "probe";
+  return undefined;
+}
+
+/**
+ * A probe calibrates the scenario only if the row's own pilot and warm-ups
+ * stay within the ceiling that probe would set. Supervision can stop a row
+ * before its probe only when an earlier call exceeds a provisional ceiling;
+ * such a row is either not calibration material by this rule or, if it is,
+ * its probe is provably above the best one. Either way the final ceiling does
+ * not depend on the order in which rows ran.
+ */
+export function calibrates(pre: PreDecision): boolean {
+  return (
+    pre.censorMs !== undefined &&
+    Math.max(pre.pilotMs, ...pre.warmupMs, pre.censorMs) <=
+      performanceCeilingMs(pre.censorMs)
+  );
 }
 
 async function runPlan(
@@ -560,31 +621,59 @@ async function runPlan(
     records.push(record);
   };
 
-  for (let round = 1; round <= policy.rounds; round++) {
-    const deferred: {
-      state: RowState;
-      pilotMs: number;
-      censorMs: number;
-      warmupMs: number[];
-    }[] = [];
-    const pilots = new Map<string, number>();
-    const note = (name: string, pilotMs: number) =>
-      pilots.set(name, Math.min(pilots.get(name) ?? Infinity, pilotMs));
+  // Final per-scenario ceilings, fixed after the first round's censor decisions.
+  const scenarioCeilings = new Map<string, number>();
+  // A censor candidate stands at the scenario's final ceiling if its proven
+  // duration reaches it. Soft supervision ran at a provisional ceiling that
+  // probes can only have lowered since, so a soft candidate always stands; an
+  // emergency watchdog stop below the final ceiling proves nothing about the
+  // performance budget and stays a timeout.
+  const settle = (
+    state: RowState,
+    candidate: CensorCandidate,
+    ceilingMs: number
+  ) => {
+    if (candidate.boundMs >= ceilingMs)
+      state.capped = { ...candidate.completed, ceilingMs, phase: candidate.phase };
+    else if (candidate.source === "ceiling")
+      throw new Error(
+        `${state.entry.id}: final ceiling ${ceilingMs} ms exceeds the supervised ceiling ${candidate.boundMs} ms`
+      );
+    else
+      state.failure = {
+        kind: "timeout",
+        message: `row watchdog (${ROW_TIMEOUT_MS} ms) stopped the ${candidate.phase} invocation after ${Math.round(candidate.boundMs)} ms; below the scenario ceiling ${ceilingMs} ms`,
+      };
+    finish(state);
+  };
 
-    const attempt = async (state: RowState, allowDefer: boolean) => {
+  for (let round = 1; round <= policy.rounds; round++) {
+    const deferred: { state: RowState; pre: PreDecision }[] = [];
+    // Censor candidates stopped at a provisional ceiling (probes known so far).
+    // Their recorded ceiling is decided with the deferred rows, from every probe.
+    const killed: { state: RowState; candidate: CensorCandidate }[] = [];
+    const pilots = new Map<string, number>();
+    const note = (name: string, pre: PreDecision) => {
+      if (calibrates(pre))
+        pilots.set(name, Math.min(pilots.get(name) ?? Infinity, pre.censorMs!));
+    };
+
+    /**
+     * `superviseMs`: soft ceiling for every pre-decision invocation (pilot,
+     * warm-ups, probe). `finalMs`: the scenario's final ceiling, when known, to
+     * settle censor candidates at once; otherwise they wait for every probe.
+     */
+    const attempt = async (
+      state: RowState,
+      allowDefer: boolean,
+      superviseMs: number | undefined,
+      finalMs: number | undefined
+    ) => {
       process.stderr.write(
         `[${++started}/${total}] round ${round}/${policy.rounds} ${state.entry.id}\n`
       );
       const startedAt = performance.now();
-      const reference = pilots.get(state.entry.name);
-      const outcome = await runRow(
-        state.entry,
-        round,
-        allowDefer,
-        allowDefer && reference !== undefined
-          ? performanceCeilingMs(reference)
-          : undefined
-      );
+      const outcome = await runRow(state.entry, round, allowDefer, superviseMs);
       // Whole-row cost, process start included: what CI shards must balance.
       state.wallMs = (state.wallMs ?? 0) + performance.now() - startedAt;
       if (outcome.kind === "failed") {
@@ -594,22 +683,20 @@ async function runPlan(
         return;
       }
       if (outcome.kind === "censored") {
-        state.capped = { ceilingMs: outcome.ceilingMs };
-        finish(state);
+        if (finalMs === undefined) killed.push({ state, candidate: outcome });
+        else settle(state, outcome, finalMs);
         return;
       }
       state.row = outcome.row;
       if (outcome.kind === "deferred") {
-        note(state.entry.name, outcome.censorMs);
-        deferred.push({
-          state,
-          pilotMs: outcome.pilotMs,
-          censorMs: outcome.censorMs,
-          warmupMs: outcome.warmupMs,
-        });
+        const { pilotMs, warmupMs, censorMs } = outcome;
+        const pre = { pilotMs, warmupMs, censorMs };
+        note(state.entry.name, pre);
+        deferred.push({ state, pre });
         return;
       }
-      note(state.entry.name, outcome.round.censorMs ?? outcome.round.pilotMs);
+      const { pilotMs, warmupMs, censorMs } = outcome.round;
+      note(state.entry.name, { pilotMs, warmupMs, censorMs: censorMs ?? pilotMs });
       state.rounds.push(outcome.round);
       if (round === policy.rounds) finish(state);
     };
@@ -630,28 +717,39 @@ async function runPlan(
     for (const entry of order) {
       const state = states.get(entry.id)!;
       if (state.failure || state.capped) continue;
-      // Only the first round calibrates/censors invocation probes; later rounds measure.
-      await attempt(state, round === 1);
+      if (round === 1) {
+        // The first round calibrates and makes the censor decisions.
+        const reference = pilots.get(entry.name);
+        await attempt(
+          state,
+          true,
+          reference === undefined ? undefined : performanceCeilingMs(reference),
+          undefined
+        );
+      } else {
+        // Later rounds measure; only the emergency watchdog guards them, and
+        // a stop inside a timed invocation is still judged as censoring.
+        await attempt(state, false, undefined, scenarioCeilings.get(entry.name));
+      }
     }
+    if (round > 1) continue;
 
-    // Order-independent cap: every censor probe of the scenario is known now. Decide
-    // all deferred rows from this snapshot before any rerun adds new probes.
-    const decisions = deferred.map(
-      ({ state, pilotMs, censorMs, warmupMs }) => ({
-        state,
-        pilotMs,
-        censorMs,
-        warmupMs,
-        ceilingMs: performanceCeilingMs(pilots.get(state.entry.name)),
-      })
-    );
-    for (const { state, pilotMs, censorMs, warmupMs, ceilingMs } of decisions) {
-      if (censorMs > ceilingMs) {
-        state.capped = { pilotMs, censorMs, warmupMs, ceilingMs };
+    // Order-independent cap: every censor probe of the scenario is known now.
+    // Decide everything from this snapshot before any rerun adds new probes.
+    for (const name of scenarioIndex.keys())
+      scenarioCeilings.set(name, performanceCeilingMs(pilots.get(name)));
+    for (const { state, candidate } of killed)
+      settle(state, candidate, scenarioCeilings.get(state.entry.name)!);
+    for (const { state, pre } of deferred) {
+      const ceilingMs = scenarioCeilings.get(state.entry.name)!;
+      const phase = exceededPhase(pre, ceilingMs, gcMode(state.entry) === "cold");
+      if (phase) {
+        state.capped = { ...pre, ceilingMs, phase };
         finish(state);
       } else {
         started--; // The full measurement replaces the deferred attempt.
-        await attempt(state, false);
+        // Supervised at the final ceiling: any phase over it censors at once.
+        await attempt(state, false, ceilingMs, ceilingMs);
       }
     }
   }
@@ -664,10 +762,10 @@ async function runRow(
   entry: RegisteredCase,
   round: number,
   allowDefer: boolean,
-  ceilingMs?: number
+  superviseMs?: number
 ): Promise<CaseOutcome> {
   if (process.env.BENCH_IN_PROCESS === "1")
-    return measureCaseSafely(entry, round, allowDefer);
+    return await measureCaseSafely(entry, round, allowDefer, superviseMs);
   const failed = (failure: RowFailure): CaseOutcome => ({
     kind: "failed",
     id: entry.id,
@@ -675,9 +773,11 @@ async function runRow(
   });
   return await new Promise<CaseOutcome>((resolve) => {
     let outcome: CaseOutcome | undefined;
-    let timedOut = false;
-    let censored = false;
-    let censorTimer: ReturnType<typeof setTimeout> | undefined;
+    // Set when the parent stops the worker: inside a timed invocation it is a
+    // censor candidate; outside one (setup, teardown) it is a timeout.
+    let stopped: Omit<CensorCandidate, "kind" | "id"> | "timeout" | undefined;
+    let current: { phase: CensorPhase; startedAt: number } | undefined;
+    let softTimer: ReturnType<typeof setTimeout> | undefined;
     // Keep the end of the worker's diagnostics to classify crashes.
     let tail = "";
     const remember = (chunk: Buffer) => {
@@ -694,7 +794,7 @@ async function runRow(
           BENCH_CASE: entry.id,
           BENCH_ROUND: String(round),
           BENCH_DEFER_CAP: allowDefer ? "1" : "",
-          BENCH_SUPERVISE_CENSOR: ceilingMs === undefined ? "" : "1",
+          BENCH_CEILING_MS: superviseMs === undefined ? "" : String(superviseMs),
         },
         execArgv: [
           ...process.execArgv.filter(
@@ -705,11 +805,27 @@ async function runRow(
         stdio: ["ignore", "pipe", "pipe", "ipc"],
       }
     );
-    const timer = setTimeout(() => {
-      timedOut = true;
+    const stop = (reason: NonNullable<typeof stopped>) => {
+      if (stopped) return;
+      stopped = reason;
       // A worker stuck in back-to-back GCs may not act on SIGTERM promptly.
       child.kill("SIGKILL");
-    }, ROW_TIMEOUT_MS);
+    };
+    // Emergency fuse for the whole worker; the performance budget is the
+    // soft ceiling below.
+    const timer = setTimeout(
+      () =>
+        stop(
+          current
+            ? {
+                phase: current.phase,
+                boundMs: performance.now() - current.startedAt,
+                source: "watchdog",
+              }
+            : "timeout"
+        ),
+      ROW_TIMEOUT_MS
+    );
     child.stdout!.on("data", remember);
     child.stderr!.on("data", remember);
     child.on(
@@ -717,18 +833,23 @@ async function runRow(
       (
         message:
           | CaseOutcome
-          | { kind: "censor-start"; id: string }
-          | { kind: "censor-end"; id: string }
+          | { kind: "invocation-start"; id: string; phase: CensorPhase }
+          | { kind: "invocation-end"; id: string }
       ) => {
         if (message?.id !== entry.id) return;
-        if (message.kind === "censor-start") {
-          if (ceilingMs !== undefined && !censorTimer)
-            censorTimer = setTimeout(() => {
-              censored = true;
-              child.kill("SIGKILL");
-            }, ceilingMs);
-        } else if (message.kind === "censor-end") {
-          clearTimeout(censorTimer);
+        if (message.kind === "invocation-start") {
+          const { phase } = message;
+          current = { phase, startedAt: performance.now() };
+          // Every pre-decision invocation is under the same soft ceiling.
+          if (superviseMs !== undefined && phase !== "sample")
+            softTimer = setTimeout(
+              () => stop({ phase, boundMs: superviseMs, source: "ceiling" }),
+              superviseMs
+            );
+        } else if (message.kind === "invocation-end") {
+          clearTimeout(softTimer);
+          softTimer = undefined;
+          current = undefined;
         } else outcome = message;
       }
     );
@@ -737,16 +858,16 @@ async function runRow(
     );
     child.on("close", (code, signal) => {
       clearTimeout(timer);
-      clearTimeout(censorTimer);
-      if (censored)
-        resolve({ kind: "censored", id: entry.id, ceilingMs: ceilingMs! });
-      else if (timedOut)
+      clearTimeout(softTimer);
+      if (stopped === "timeout")
         resolve(
           failed({
             kind: "timeout",
-            message: `worker exceeded ${ROW_TIMEOUT_MS} ms`,
+            message: `worker exceeded ${ROW_TIMEOUT_MS} ms outside a timed invocation`,
           })
         );
+      else if (stopped)
+        resolve({ kind: "censored", id: entry.id, ...stopped });
       else if (outcome?.kind === "failed") resolve(outcome);
       else if (code === 0 && outcome) resolve(outcome);
       else {
@@ -766,14 +887,22 @@ async function runRow(
   });
 }
 
+/**
+ * One turn of the event loop. The sample loop used to be fully synchronous, so a library that releases
+ * nodes from a microtask (or a finalizer task) kept every earlier fixture alive for the whole row.
+ */
+const eventLoopTurn = (): Promise<void> =>
+  new Promise((resolve) => setImmediate(resolve));
+
 /** Measure a case; an exception becomes a classified failure outcome. */
-function measureCaseSafely(
+async function measureCaseSafely(
   entry: RegisteredCase,
   round: number,
-  allowDefer: boolean
-): CaseOutcome {
+  allowDefer: boolean,
+  ceilingMs?: number
+): Promise<CaseOutcome> {
   try {
-    return measureCase(entry, round, allowDefer);
+    return await measureCase(entry, round, allowDefer, ceilingMs);
   } catch (error) {
     return { kind: "failed", id: entry.id, failure: failureOf(error) };
   }
@@ -818,18 +947,33 @@ function failedRow(record: FailedRecord): PerfRowStrings {
 /** Keeps a reference so benchmark results cannot be optimized away. */
 const blackholeSink: { value: unknown } = { value: undefined };
 
-/** Measure one case: pilot, validated warmup, then chronological samples. */
-function measureCase(
+/**
+ * Measure one case: pilot, validated warm-ups, then chronological samples.
+ *
+ * Pilot, warm-ups and the probe precede the censor decision and are all held
+ * to the same performance budget. With `allowDefer` (the calibrating round)
+ * a row whose pre-decision calls exceed the floor is deferred once its probe
+ * is known, to be judged at the scenario's final ceiling; otherwise a
+ * completed call over `ceilingMs` is a censor candidate. Each completed call
+ * is validated before its duration is judged: a wrong result is incorrect
+ * whatever it cost.
+ */
+async function measureCase(
   entry: RegisteredCase,
   round: number,
-  allowDefer: boolean
-): CaseOutcome {
+  allowDefer: boolean,
+  ceilingMs?: number
+): Promise<CaseOutcome> {
   const policy = samplingPolicy(entry.samples);
   const guard = consoleGuard();
   const mode = gcMode(entry);
   const hasGc = mode !== "throughput" && typeof globalThis.gc === "function";
   let collected = false;
-  let censorProbe = mode === "cold";
+  let phase: CensorPhase = "pilot";
+  // Phase markers let the parent supervise the budget and attribute a stop.
+  const supervisor = process.env.BENCH_CASE
+    ? process.send?.bind(process)
+    : undefined;
   let fixture: unknown;
   let hasFixture = false;
   let result: unknown;
@@ -847,12 +991,13 @@ function measureCase(
       }
     }
   };
-  const prepare = () => {
+  const prepare = async () => {
     // Validate the preceding invocation before a reset can destroy its fixture.
     validatePending();
     blackholeSink.value = undefined;
     result = undefined;
     if (entry.reuseFixture && hasFixture) {
+      await eventLoopTurn();
       entry.prepareSample?.(fixture);
       return;
     }
@@ -860,11 +1005,14 @@ function measureCase(
       hasFixture = false;
       entry.teardown?.(fixture);
     }
+    // Deferred release scheduled by the previous invocation or its teardown runs here, outside timing
+    // and before the next fixture exists.
+    await eventLoopTurn();
     fixture = entry.setup();
     hasFixture = true;
   };
-  const invoke = (): number => {
-    prepare();
+  const invoke = async (): Promise<number> => {
+    await prepare();
     // Collect setup and previous-sample garbage outside the timed region.
     if (hasGc && (mode === "cold" || !collected)) {
       globalThis.gc!();
@@ -874,17 +1022,14 @@ function measureCase(
     let start = 0;
     let end = 0;
     try {
-      // Supervise only the invocation appropriate to this workload. Cold
-      // setup and warmup remain protected by the catastrophic row watchdog.
-      if (censorProbe && process.env.BENCH_SUPERVISE_CENSOR === "1")
-        process.send?.({ kind: "censor-start", id: entry.id });
+      // Setup and teardown stay outside: only timed calls carry a budget.
+      supervisor?.({ kind: "invocation-start", id: entry.id, phase });
       start = performance.now();
       result = entry.benchmark(fixture);
       end = performance.now();
     } finally {
       guard.measured = false;
-      if (censorProbe && process.env.BENCH_SUPERVISE_CENSOR === "1")
-        process.send?.({ kind: "censor-end", id: entry.id });
+      supervisor?.({ kind: "invocation-end", id: entry.id });
     }
     pendingValidation = true;
     if (entry.blackhole) blackholeSink.value = result;
@@ -902,37 +1047,60 @@ function measureCase(
     };
 
   try {
-    const pilotMs = invoke();
-    censorProbe = false;
-    validatePending();
-    const warmupMs: number[] = [];
-    const defer = (censorMs: number): CaseOutcome => ({
-      kind: "deferred",
-      id: entry.id,
-      pilotMs,
-      censorMs,
-      warmupMs,
-      row: report(censorMs),
-    });
-    if (mode === "cold" && allowDefer && pilotMs > MIN_PERFORMANCE_CEILING_MS)
-      return defer(pilotMs);
-    for (let i = 0; i < policy.warmup; i++) warmupMs.push(invoke());
+    const pre: PreDecision = { pilotMs: 0, warmupMs: [] };
+    /** Validate a completed pre-decision call, then hold it to the budget. */
+    const judge = (duration: number): CaseOutcome | undefined => {
+      validatePending();
+      if (allowDefer) {
+        // Decided at the final ceiling, once the probe is known.
+        const probed = pre.censorMs !== undefined;
+        const peak = Math.max(pre.pilotMs, ...pre.warmupMs, pre.censorMs ?? 0);
+        if (probed && peak > MIN_PERFORMANCE_CEILING_MS)
+          return {
+            kind: "deferred",
+            id: entry.id,
+            pilotMs: pre.pilotMs,
+            warmupMs: pre.warmupMs,
+            censorMs: pre.censorMs!,
+            row: report(pre.censorMs!),
+          };
+      } else if (ceilingMs !== undefined && duration > ceilingMs)
+        return {
+          kind: "censored",
+          id: entry.id,
+          phase,
+          boundMs: duration,
+          source: "ceiling",
+          completed: { ...pre, warmupMs: [...pre.warmupMs] },
+        };
+      return undefined;
+    };
+    phase = "pilot";
+    pre.pilotMs = await invoke();
+    // A cold workload's pilot is its censor probe.
+    if (mode === "cold") pre.censorMs = pre.pilotMs;
+    let decided = judge(pre.pilotMs);
+    if (decided) return decided;
+    phase = "warmup";
+    for (let i = 0; i < policy.warmup; i++) {
+      const duration = await invoke();
+      pre.warmupMs.push(duration);
+      decided = judge(duration);
+      if (decided) return decided;
+    }
     const samplesMs: number[] = [];
-    let censorMs = pilotMs;
     let measuredMs = 0;
     while (
       samplesMs.length < policy.maxSamples &&
       (samplesMs.length < policy.minSamples || measuredMs < policy.minTimeMs)
     ) {
-      censorProbe = mode !== "cold" && samplesMs.length === 0;
-      const duration = invoke();
-      if (censorProbe) {
-        censorMs = duration;
-        validatePending();
-        if (allowDefer && duration > MIN_PERFORMANCE_CEILING_MS)
-          return defer(duration);
+      phase = mode !== "cold" && samplesMs.length === 0 ? "probe" : "sample";
+      const duration = await invoke();
+      if (phase === "probe") {
+        pre.censorMs = duration;
+        decided = judge(duration);
+        if (decided) return decided;
       }
-      censorProbe = false;
       samplesMs.push(duration);
       measuredMs += duration;
     }
@@ -941,7 +1109,14 @@ function measureCase(
     return {
       kind: "measured",
       id: entry.id,
-      round: { round, pilotMs, censorMs, warmupMs, samplesMs, statistics },
+      round: {
+        round,
+        pilotMs: pre.pilotMs,
+        censorMs: pre.censorMs,
+        warmupMs: pre.warmupMs,
+        samplesMs,
+        statistics,
+      },
       row: report(statistics.median),
     };
   } finally {
@@ -976,12 +1151,7 @@ function consoleGuard() {
 function summarize(
   entry: RegisteredCase,
   rounds: RoundRecord[],
-  capped?: {
-    pilotMs?: number;
-    censorMs?: number;
-    warmupMs?: number[];
-    ceilingMs: number;
-  }
+  capped?: CappedRow
 ): TimingRecord {
   const [defaultGroup, defaultFamily] = workloadFamily(entry.name);
   const base = {
@@ -1001,7 +1171,7 @@ function summarize(
       capped: true,
       censored: true,
       ceilingMs: capped.ceilingMs,
-      censorPhase: gcMode(entry) === "cold" ? "cold" : "steady",
+      censorPhase: capped.phase,
       validation:
         capped.pilotMs === undefined ? "not-completed" : base.validation,
       rounds:
