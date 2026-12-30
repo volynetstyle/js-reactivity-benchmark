@@ -45,7 +45,7 @@
     "@solidjs/signals": "0.13.13",
     "@volynets/reflex": "3.0.3",
     "@vue/reactivity": "3.5.47",
-    "@zakkster/lite-signal": "1.6.0",
+    "@zakkster/lite-signal": "1.6.3",
     "alien-signals": "3.2.1",
     "anod": "0.9.1",
     "cellx": "3.0.1",
