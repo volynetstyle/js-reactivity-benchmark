@@ -208,8 +208,8 @@ importers:
         specifier: 3.5.47
         version: 3.5.47
       '@zakkster/lite-signal':
-        specifier: 1.6.0
-        version: 1.6.0
+        specifier: 1.6.3
+        version: 1.6.3
       alien-signals:
         specifier: 3.2.1
         version: 3.2.1
@@ -805,8 +805,8 @@ packages:
   '@vue/shared@3.6.0-rc.18':
     resolution: {integrity: sha512-slz192kIIG89b/8C+DJ+aQQAq9Q9TJzbr69lZrx0mj00SYxjQ4fX0dSr20VonUdqfBGGruILizqpQ8IKBKJcgA==}
 
-  '@zakkster/lite-signal@1.6.0':
-    resolution: {integrity: sha512-DwxrUSnBtrzRBUZ0quOM4c18y+a76qK87zlBx6zYRLau3syY9EWw7YKmz2O38M6H513Wn/M2JV81SYOrogVjJQ==}
+  '@zakkster/lite-signal@1.6.3':
+    resolution: {integrity: sha512-B5CxAgV7uNS/cCNFKUXpQg1ETkJafN1m1U3K3nF3f7dzfvnHPDwMkxR2ID+Ym2a0sufQeZULsNnaXTcQZLovTA==}
     engines: {node: '>=18'}
 
   acorn@8.19.0:
@@ -1527,7 +1527,7 @@ snapshots:
 
   '@vue/shared@3.6.0-rc.18': {}
 
-  '@zakkster/lite-signal@1.6.0': {}
+  '@zakkster/lite-signal@1.6.3': {}
 
   acorn@8.19.0: {}
 
